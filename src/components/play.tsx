@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { getTemplate, PCT_CAP, PCT_FLOOR, type GoalWeekScore } from '../core';
+import { getTemplate, PCT_CAP, PCT_FLOOR, playoffRounds, type GoalWeekScore } from '../core';
 import { progressText } from '../lib/logInput';
 import type { LeagueData } from '../lib/useLeague';
 import { Avatar } from './ui';
@@ -75,4 +75,12 @@ export function Who({ data, id, align = 'left' }: { data: LeagueData; id: string
       </p>
     </div>
   );
+}
+
+/** "Week 3", "Semifinals", "Final". */
+export function weekName(season: { n_weeks: number; playoff_size: number }, w: number): string {
+  if (w < season.n_weeks) return `Week ${w + 1}`;
+  const rounds = playoffRounds(season.playoff_size);
+  const fromEnd = rounds - (w - season.n_weeks);
+  return fromEnd === 1 ? 'Final' : fromEnd === 2 ? 'Semifinals' : 'Quarterfinals';
 }

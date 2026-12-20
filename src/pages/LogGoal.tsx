@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
-import { GoalProgress } from '../components/play';
+import { GoalProgress, weekName } from '../components/play';
 import { LeagueLoader } from '../components/LeagueLoader';
 import { Button, Card, ErrorText, Field, Screen } from '../components/ui';
 import { addDays, getTemplate, weekIndexFor } from '../core';
@@ -46,16 +46,16 @@ function LogGoalView({ data, reload }: { data: LeagueData; reload: () => Promise
   const mine = goal.user_id === me;
   const days = openDays(season, league.timezone);
   const goalLogs = data.logs.filter((l) => l.goal_id === goal.id);
-  const week = Math.min(Math.max(data.week, 0), season.n_weeks - 1);
+  const week = Math.min(Math.max(data.week, 0), data.totalWeeks - 1);
   const myWeek = data.scoresForWeek(week).find((s) => s.userId === goal.user_id)?.goals.find((g) => g.goalId === goal.id);
-  const weekLogs = goalLogs.filter((l) => weekIndexFor(season.start_date, l.logged_for) === week);
+  const weekLogs = goalLogs.filter((l) => !l.voided && weekIndexFor(season.start_date, l.logged_for) === week);
 
   return (
     <Screen title={`${t.emoji} ${t.name}`} back={back}>
       <div className="space-y-5">
         {myWeek && (
           <Card>
-            <p className="text-sm text-ink-400 font-semibold mb-1">Week {week + 1}</p>
+            <p className="text-sm text-ink-400 font-semibold mb-1">{weekName(season, week)}</p>
             <GoalProgress templateId={goal.template_id} g={myWeek} logCount={weekLogs.length} />
           </Card>
         )}
@@ -258,7 +258,10 @@ function LogList({
               ) : (
                 <div className="flex items-center gap-3">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold">{format(l.value)}</p>
+                    <p className={`font-semibold ${l.voided ? 'line-through text-ink-500' : ''}`}>
+                      {format(l.value)}
+                      {l.voided && <span className="no-underline text-xs text-red-300 font-semibold"> voided</span>}
+                    </p>
                     <p className="text-xs text-ink-400 truncate">
                       {dayLabel(l.logged_for, today)}
                       {l.note && ` · ${l.note}`}

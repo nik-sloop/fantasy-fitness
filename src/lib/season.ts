@@ -18,6 +18,10 @@ export interface Season {
   started_at: string | null;
   /** Last week the server has finalized (-1 = none). */
   last_scored_week: number;
+  /** Set when the regular season ends: top `playoff_size` by the standings. */
+  playoff_seeds: string[] | null;
+  champion_id: string | null;
+  completed_at: string | null;
 }
 
 export interface ReviewRow {
@@ -98,12 +102,14 @@ async function rpc<T = void>(fn: string, args: Record<string, unknown>): Promise
 
 // ── Seasons ──────────────────────────────────────────────────────────────────
 
+/** The open season, or else the most recently completed one (for its recap). */
 export async function currentSeason(leagueId: string): Promise<Season | null> {
   const { data, error } = await supabase
     .from('ff_seasons')
     .select('*')
     .eq('league_id', leagueId)
-    .neq('status', 'complete')
+    .order('created_at', { ascending: false })
+    .limit(1)
     .maybeSingle();
   if (error) throw error;
   return data;

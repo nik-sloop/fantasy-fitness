@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   approvalStatus,
+  bracket,
+  totalWeeks,
+  type Bracket,
   effectiveDifficulty,
   localDate,
   memberDraftStatus,
@@ -15,7 +18,8 @@ import {
 } from '../core';
 import { getLeague, leagueMembers, type League, type Member } from './api';
 import { useAuth } from './auth';
-import { runScoring, scoringDue, seasonLogs, seasonResults, watchLogs, type GameResultRow, type LogRow, type WeeklyScoreRow } from './logs';
+import { runScoring, scoringDue, seasonLogs, seasonResults, watchSeason, type GameResultRow, type LogRow, type WeeklyScoreRow } from './logs';
+import { EMPTY_SOCIAL, loadSocial, type Social } from './social';
 import { currentSeason, goalSpec, seasonGoals, seasonMatchups, type GoalRow, type MatchupRow, type Season } from './season';
 import { errorMessage } from './supabase';
 
@@ -50,8 +54,16 @@ export interface LeagueData {
   week: number;
   /** Live (or, for locked weeks, final-equivalent) scores for any week, from the logs. */
   scoresForWeek: (w: number) => MemberWeekScore[];
-  /** Standings from finalized weeks. */
+  /** Regular-season standings from finalized weeks. */
   table: StandingRow[];
+  /** Regular season + playoff weeks. */
+  totalWeeks: number;
+  /** Members on IR, by week. */
+  irByWeek: Map<number, Set<string>>;
+  /** Playoff bracket once seeded (final scores only). */
+  bracket: Bracket | null;
+  /** Feed, flags, IR rows. */
+  social: Social;
 }
 
 type Raw = {
@@ -63,6 +75,7 @@ type Raw = {
   logs: LogRow[];
   finalScores: WeeklyScoreRow[];
   finalResults: GameResultRow[];
+  social: Social;
 };
 
 /** Loads everything a league screen needs and derives draft and game state. */
@@ -82,13 +95,14 @@ export function useLeague(leagueId: string) {
         return;
       }
       const inPlay = !!season && season.status !== 'draft';
-      const [goals, matchups, logs, final] = await Promise.all([
+      const [goals, matchups, logs, final, social] = await Promise.all([
         season ? seasonGoals(season.id) : Promise.resolve([]),
         inPlay ? seasonMatchups(season.id) : Promise.resolve([]),
         inPlay ? seasonLogs(season.id) : Promise.resolve([]),
         inPlay ? seasonResults(season.id) : Promise.resolve({ scores: [], results: [] }),
+        inPlay ? loadSocial(leagueId, season.id) : Promise.resolve(EMPTY_SOCIAL),
       ]);
-      setRaw({ league, members, season, goals, matchups, logs, finalScores: final.scores, finalResults: final.results });
+      setRaw({ league, members, season, goals, matchups, logs, finalScores: final.scores, finalResults: final.results, social });
       setError('');
 
       // Scoring is lazy: the first person to open the league after a week locks
@@ -99,8 +113,8 @@ export function useLeague(leagueId: string) {
           scoringTried.current.add(key);
           try {
             await runScoring(season.id);
-            const fresh = await Promise.all([currentSeason(leagueId), seasonResults(season.id)]);
-            setRaw((r) => r && { ...r, season: fresh[0], finalScores: fresh[1].scores, finalResults: fresh[1].results });
+            const fresh = await Promise.all([currentSeason(leagueId), seasonResults(season.id), seasonMatchups(season.id)]);
+            setRaw((r) => r && { ...r, season: fresh[0], finalScores: fresh[1].scores, finalResults: fresh[1].results, matchups: fresh[2] });
           } catch {
             // Not fatal: live scores still show; someone else's open will retry.
           }
@@ -119,9 +133,9 @@ export function useLeague(leagueId: string) {
   const seasonId = raw?.season && raw.season.status !== 'draft' ? raw.season.id : null;
   useEffect(() => {
     if (!seasonId) return;
-    const stop = watchLogs(seasonId, () => {
-      seasonLogs(seasonId)
-        .then((logs) => setRaw((r) => r && { ...r, logs }))
+    const stop = watchSeason(leagueId, seasonId, () => {
+      Promise.all([seasonLogs(seasonId), loadSocial(leagueId, seasonId)])
+        .then(([logs, social]) => setRaw((r) => r && { ...r, logs, social }))
         .catch(() => {});
     });
     const onVisible = () => {
@@ -132,11 +146,11 @@ export function useLeague(leagueId: string) {
       stop();
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [seasonId, reload]);
+  }, [leagueId, seasonId, reload]);
 
   const data = useMemo<LeagueData | null>(() => {
     if (!raw) return null;
-    const { league, members, season, goals, matchups, logs, finalScores, finalResults } = raw;
+    const { league, members, season, goals, matchups, logs, finalScores, finalResults, social } = raw;
     const memberById = new Map(members.map((m) => [m.user_id, m]));
     const deadlinePassed = season ? Date.now() >= new Date(season.draft_deadline).getTime() : false;
     const nWeeks = season?.n_weeks ?? 10;
@@ -173,14 +187,28 @@ export function useLeague(leagueId: string) {
     const week = season ? weekIndexFor(season.start_date, today) : -1;
     const memberIds = members.map((m) => m.user_id);
     const seasonGoalList: SeasonGoal[] = views.map((g) => ({ id: g.id, userId: g.user_id, spec: goalSpec(g), tierOverride: g.tier_override }));
-    const seasonLogList = logs.map((l) => ({ goalId: l.goal_id, date: l.logged_for, value: l.value }));
+    const seasonLogList = logs.filter((l) => !l.voided).map((l) => ({ goalId: l.goal_id, date: l.logged_for, value: l.value }));
+    const total = season ? totalWeeks(season.n_weeks, season.playoff_size) : 0;
+    const irByWeek = new Map<number, Set<string>>();
+    for (const r of social.ir) {
+      if (!irByWeek.has(r.week_index)) irByWeek.set(r.week_index, new Set());
+      irByWeek.get(r.week_index)!.add(r.user_id);
+    }
     const cache = new Map<number, MemberWeekScore[]>();
     const scoresForWeek = (w: number) => {
       if (!season || season.status === 'draft') return [];
       let s = cache.get(w);
       if (!s) {
         s = scoreSeasonWeek(
-          { startDate: season.start_date, nWeeks: season.n_weeks, members: memberIds, goals: seasonGoalList, logs: seasonLogList },
+          {
+            startDate: season.start_date,
+            nWeeks: season.n_weeks,
+            totalWeeks: total,
+            members: memberIds,
+            goals: seasonGoalList,
+            logs: seasonLogList,
+            irUsers: irByWeek.get(w),
+          },
           w,
         );
         cache.set(w, s);
@@ -188,17 +216,28 @@ export function useLeague(leagueId: string) {
       return s;
     };
 
+    const nRegular = season?.n_weeks ?? 0;
     const table = standings(
       memberIds,
-      finalResults.map((r) => ({
+      finalResults.filter((r) => r.week_index < nRegular).map((r) => ({
         userId: r.user_id,
         opponent: r.opponent,
         outcome: r.outcome,
         pointsFor: r.points_for,
         pointsAgainst: r.points_against,
       })),
-      finalScores.map((s) => ({ userId: s.user_id, score: s.score })),
+      finalScores.filter((s) => s.week_index < nRegular).map((s) => ({ userId: s.user_id, score: s.score })),
     );
+
+    const finalByWeek = new Map<number, Map<string, number>>();
+    for (const s of finalScores) {
+      if (!finalByWeek.has(s.week_index)) finalByWeek.set(s.week_index, new Map());
+      finalByWeek.get(s.week_index)!.set(s.user_id, s.score);
+    }
+    const playoffBracket =
+      season?.playoff_seeds && season.playoff_size
+        ? bracket(season.playoff_seeds, season.playoff_size, season.n_weeks, (w, u) => finalByWeek.get(w)?.get(u))
+        : null;
 
     return {
       league,
@@ -219,6 +258,10 @@ export function useLeague(leagueId: string) {
       week,
       scoresForWeek,
       table,
+      totalWeeks: total,
+      irByWeek,
+      bracket: playoffBracket,
+      social,
     };
   }, [raw, me]);
 

@@ -39,7 +39,8 @@ Setup ──► Goal Draft ──► Regular Season ──► Playoffs ──►
    approved.
 3. **Regular season:** 8–12 weeks (default 10). One matchup per week.
 4. **Playoffs:** Top 4 by record (configurable: 0, 4 or 6), single elimination
-   over 2 weeks. Non-playoff members keep logging and scoring for a
+   over 2 weeks (3 for 6 teams: seeds 1–2 get a bye, then the bracket re-seeds).
+   No median game; the better seed is home and wins a tie. Non-playoff members keep logging and scoring for a
    "consolation" ladder so they stay engaged.
 5. **Complete:** Champion crowned, season recap, trophies.
 
@@ -319,7 +320,8 @@ commissioner's `tier_override` is stored.
 ### 5.3 Logging integrity (honor system plus visibility)
 - All logs are visible to the league (e.g. "Alex logged 5.2 mi run").
 - Optional photo attachment on any log.
-- 👀 **Flag** a log. The commissioner can void a flagged log before the week locks.
+- 👀 **Flag** someone else's log (with an optional reason). The commissioner can
+  void a flagged log, or restore it, before the week locks. Voided logs don't count.
 - Edits after the fact are timestamped and visible.
 
 ---

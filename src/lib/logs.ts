@@ -1,4 +1,4 @@
-import { addDays, localDate, weekIndexFor, weekLockTime } from '../core';
+import { addDays, localDate, totalWeeks, weekIndexFor, weekLockTime } from '../core';
 import type { Season } from './season';
 import { supabase } from './supabase';
 
@@ -10,6 +10,7 @@ export interface LogRow {
   logged_for: string; // YYYY-MM-DD, league time
   value: number;
   note: string | null;
+  voided: boolean;
   created_at: string;
 }
 
@@ -33,7 +34,7 @@ export interface GameResultRow {
 export async function seasonLogs(seasonId: string): Promise<LogRow[]> {
   const { data, error } = await supabase
     .from('ff_logs')
-    .select('id, season_id, goal_id, user_id, logged_for, value, note, created_at')
+    .select('id, season_id, goal_id, user_id, logged_for, value, note, voided, created_at')
     .eq('season_id', seasonId)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -57,15 +58,26 @@ export async function deleteLog(id: string) {
   if (!data?.length) throw new Error('That week is locked.');
 }
 
-/** Calls back (debounced) whenever anyone's logs in the season change. Returns an unsubscribe. */
-export function watchLogs(seasonId: string, onChange: () => void): () => void {
+/**
+ * Calls back (debounced) whenever something in the league's season changes:
+ * logs, posts, reactions, flags or IR weeks. RLS limits events to members.
+ * Returns an unsubscribe.
+ */
+export function watchSeason(leagueId: string, seasonId: string, onChange: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const ping = () => {
+    clearTimeout(timer);
+    timer = setTimeout(onChange, 400);
+  };
+  const on = (table: string, filter?: string) =>
+    ({ event: '*', schema: 'public', table, ...(filter ? { filter } : {}) }) as const;
   const channel = supabase
-    .channel(`ff_logs:${seasonId}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'ff_logs', filter: `season_id=eq.${seasonId}` }, () => {
-      clearTimeout(timer);
-      timer = setTimeout(onChange, 400);
-    })
+    .channel(`ff_season:${seasonId}`)
+    .on('postgres_changes', on('ff_logs', `season_id=eq.${seasonId}`), ping)
+    .on('postgres_changes', on('ff_ir_weeks', `season_id=eq.${seasonId}`), ping)
+    .on('postgres_changes', on('ff_posts', `league_id=eq.${leagueId}`), ping)
+    .on('postgres_changes', on('ff_reactions', `league_id=eq.${leagueId}`), ping)
+    .on('postgres_changes', on('ff_log_flags'), ping)
     .subscribe();
   return () => {
     clearTimeout(timer);
@@ -90,9 +102,9 @@ export async function seasonResults(seasonId: string): Promise<{ scores: WeeklyS
 
 /** True when a week has locked but the server hasn't written its results yet. */
 export function scoringDue(season: Season, timeZone: string, now = new Date()): boolean {
-  if (season.status !== 'active') return false;
+  if (season.status !== 'active' && season.status !== 'playoffs') return false;
   const next = season.last_scored_week + 1;
-  return next < season.n_weeks && now >= weekLockTime(season.start_date, next, timeZone);
+  return next < totalWeeks(season.n_weeks, season.playoff_size) && now >= weekLockTime(season.start_date, next, timeZone);
 }
 
 /** Ask the server to finalize any locked weeks. Anyone in the league can trigger it. */
@@ -103,15 +115,17 @@ export async function runScoring(seasonId: string): Promise<void> {
 
 // ── Which days can still be logged ───────────────────────────────────────────
 
-/** Days (newest first) a log can be added or moved to right now: in season, not future, week not locked. */
-export function openDays(season: Pick<Season, 'start_date' | 'n_weeks'>, timeZone: string, now = new Date()): string[] {
+/** Days (newest first) a log can be added or moved to right now: in season (playoffs included), not future, week not locked. */
+export function openDays(season: Pick<Season, 'start_date' | 'n_weeks' | 'playoff_size' | 'status'>, timeZone: string, now = new Date()): string[] {
+  if (season.status !== 'active' && season.status !== 'playoffs') return [];
+  const weeks = totalWeeks(season.n_weeks, season.playoff_size);
   const today = localDate(timeZone, now);
   const days: string[] = [];
   for (let i = 0; i < 14; i++) {
     const d = addDays(today, -i);
     const w = weekIndexFor(season.start_date, d);
     if (w < 0) break;
-    if (w >= season.n_weeks) continue;
+    if (w >= weeks) continue;
     if (now < weekLockTime(season.start_date, w, timeZone)) days.push(d);
   }
   return days;
