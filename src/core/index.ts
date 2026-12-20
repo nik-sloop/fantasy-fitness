@@ -6,3 +6,4 @@ export * from './league';
 export * from './dates';
 export * from './draft';
 export * from './week';
+export * from './playoffs';
