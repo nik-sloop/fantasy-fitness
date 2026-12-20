@@ -209,7 +209,7 @@ code change. Each template defines: id, name, category, type, unit, direction
 | Reduce waist measurement | Outcome | inches | ≤ 0.25 in/week |
 | Body fat % | Outcome | % | ≤ 0.5 %/week |
 
-~55 templates at launch. A **"Custom (frequency)"** template can be a later
+57 templates at launch (`src/core/templates.ts`). A **"Custom (frequency)"** template can be a later
 addition, for "do X, N times/week" goals that need league approval.
 
 ### 4.3 Weekly breakdown
@@ -315,7 +315,7 @@ goal's tier during review.
 
 ## 6. Screens (mobile-first)
 
-1. **Join / Sign in:** Email + 6-digit code (see §7 for why not magic links).
+1. **Join / Sign in:** Email + password (see §7 for why not magic links or codes).
 2. **Home / This Week:** Live matchup scoreboard (you vs. opponent, per-goal
    progress bars, days left), vs-median result, big **+ Log** button.
 3. **Quick Log:** Pick a goal, enter a value (pre-filled steppers), optional
@@ -350,16 +350,22 @@ goal's tier during review.
 `fvogpbastdtmiawkljmh` (shared with a golf side project). To stay isolated:
 - All tables are prefixed **`ff_`** in `public` (e.g. `ff_leagues`), and so are
   functions and cron jobs. Nothing touches the golf tables.
-- `auth.users` is shared, so one login works for both apps. That's fine for friends.
-- Auth settings are project-wide. The email template must contain **both** the
-  link (`{{ .ConfirmationURL }}`) and the code (`{{ .Token }}`) so the golf
-  app's login keeps working. Redirect URLs are *added*, never replaced.
+- `auth.users` is shared. The golf app doesn't use logins (0 users), so
+  project-wide auth settings can be changed freely for now.
 - Only the public anon key ships in the client. RLS on every `ff_` table is
   the security boundary.
 
-**Key PWA gotcha:** On iPhone, a home-screen app has **separate storage from
-Safari**. A magic link opens in Safari and logs in *there*, not in the installed
-app. So auth uses **email OTP codes** typed into the app.
+**Auth: email + password.** Two constraints rule out email links and codes:
+1. On iPhone, a home-screen app has **separate storage from Safari**. A magic
+   link opens in Safari and logs in *there*, not in the installed app.
+2. Supabase's built-in email service only delivers to the project's team
+   members, at a few emails an hour. Codes for friends would need a custom SMTP
+   provider.
+
+So v1 uses email + password with **"Confirm email" turned off** in Supabase
+Auth settings. No email is ever sent, and iOS Keychain autofill works in the
+installed app. Trade-off: no self-serve password reset until custom SMTP is
+set up (a later item).
 
 **Expo-readiness:** All game logic (templates, weekly breakdown, difficulty,
 scoring, schedule generation) lives in a pure TypeScript module (`src/core/`) with
@@ -370,7 +376,7 @@ unchanged, along with the same Supabase backend.
 
 ```
 -- all tables below are prefixed ff_ in the database
-profiles          id (= auth user), display_name, avatar_url, timezone
+profiles          id (= auth user), display_name, avatar_emoji, timezone
 leagues           id, name, commissioner_id, invite_code, timezone, created_at
 league_members    league_id, user_id, joined_at, role (commissioner|member)
 seasons           id, league_id, status (setup|draft|active|playoffs|complete),
@@ -405,7 +411,7 @@ Live scores are computed on the fly from `log_entries` during an open week.
 
 ## 8. Build phases
 
-1. **Foundation:** Vite + React + Tailwind + PWA shell, GitHub Pages deploy, Supabase project, OTP auth,
+1. **Foundation:** Vite + React + Tailwind + PWA shell, GitHub Pages deploy, Supabase project, email/password auth,
    create/join league via invite link.
 2. **Core engine:** `src/core/` templates, breakdown, difficulty, scoring,
    schedule, with unit tests.
