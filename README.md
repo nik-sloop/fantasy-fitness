@@ -13,8 +13,8 @@ See **[SPEC.md](SPEC.md)** for the full product design.
 | 1 | App shell, PWA, sign-in, create/join leagues by invite link | ✅ Done |
 | 2 | Core engine: 57 goal templates, weekly breakdown, difficulty, scoring, schedule, standings | ✅ Done |
 | 3 | Season setup, Goal Draft (approve/challenge, commissioner tools), start season + schedule | ✅ Done (44 engine tests) |
-| 4 | Logging, live matchups, weekly lock & scoring, standings | Next |
-| 5 | Feed, IR weeks, playoffs, recaps | |
+| 4 | Logging, live matchups, weekly lock & scoring, standings, activity | ✅ Done (56 tests) |
+| 5 | Feed, IR weeks, playoffs, recaps | Next |
 
 ## Stack
 
@@ -22,6 +22,7 @@ See **[SPEC.md](SPEC.md)** for the full product design.
 - **PWA**: installable to the iPhone home screen (`vite-plugin-pwa`)
 - **Supabase**: Postgres + Auth. Every table and function is prefixed `ff_`
   because the project is shared with another app.
+- **Supabase Edge Function `ff-score`**: finalizes locked weeks (see below)
 - **GitHub Pages**: deployed by `.github/workflows/deploy.yml` on push to `main`
 
 `src/core/` is pure TypeScript (no React/DOM/Supabase) so the future Expo app can
@@ -54,3 +55,24 @@ Apply new ones with the Supabase CLI or dashboard SQL editor.
    free GitHub plan the repo must be public for Pages to work.
 3. Merge to `main`. The app deploys to
    `https://nik-sloop.github.io/fantasy-fitness/`.
+
+## Weekly scoring
+
+Live scores are computed in the app from the logs, with the same `src/core`
+code the server uses. A week locks at **Monday 12:00 league time**; after that
+the database refuses new or changed logs for it.
+
+Final results are written by the `ff-score` Edge Function. There's no cron: the
+first person to open the league after a week locks triggers it (any member can,
+and it's idempotent). The function writes `ff_weekly_scores` and
+`ff_game_results`, which drive the standings.
+
+To change the function:
+
+```bash
+npm run build:functions   # bundles handler.ts + src/core into supabase/functions/ff-score/index.js
+```
+
+Commit and push, then redeploy `ff-score` with a one-line `index.ts` that imports
+the bundle's raw GitHub URL **pinned to that commit SHA** (`verify_jwt` on).
+

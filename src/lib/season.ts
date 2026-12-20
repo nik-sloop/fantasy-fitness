@@ -16,6 +16,8 @@ export interface Season {
   max_goals: number;
   draft_deadline: string;
   started_at: string | null;
+  /** Last week the server has finalized (-1 = none). */
+  last_scored_week: number;
 }
 
 export interface ReviewRow {

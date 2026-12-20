@@ -353,14 +353,14 @@ commissioner's `tier_override` is stored.
 | Styling | Tailwind CSS | Fast mobile UI |
 | PWA | Web app manifest + service worker (`vite-plugin-pwa`) | Home-screen install, standalone mode, icons |
 | Backend | **Supabase** (Postgres, Auth, Realtime, Storage) | All server logic lives here; realtime for live scoreboards; works with Expo later |
-| Scheduled jobs | Supabase `pg_cron` + SQL functions | Weekly lock, scoring, next-week setup |
+| Weekly scoring | Lock enforced in SQL (RLS); Edge Function `ff-score` writes final results, triggered by the first app open after the lock | No cron to run or monitor; the same `src/core` code scores live and final |
 | Hosting | **GitHub Pages**, deployed by a GitHub Actions workflow on push to `main` | Free, no extra account. URL: `https://nik-sloop.github.io/fantasy-fitness/` |
 | Push (later) | Web Push (iOS 16.4+ supports it for home-screen apps) | "Your opponent just logged a run 👀" |
 
 **Shared Supabase project:** The app uses the existing project
 `fvogpbastdtmiawkljmh` (shared with a golf side project). To stay isolated:
 - All tables are prefixed **`ff_`** in `public` (e.g. `ff_leagues`), and so are
-  functions and cron jobs. Nothing touches the golf tables.
+  functions and Edge Functions. Nothing touches the golf tables.
 - `auth.users` is shared. The golf app doesn't use logins (0 users), so
   project-wide auth settings can be changed freely for now.
 - Only the public anon key ships in the client. RLS on every `ff_` table is
@@ -416,7 +416,9 @@ only write their own logs and goals. Commissioner actions are checked against
 `leagues.commissioner_id`.
 
 Live scores are computed on the fly from `log_entries` during an open week.
-`weekly_scores` is written once, when the week locks.
+`ff_weekly_scores` and `ff_game_results` are written once, after the week locks,
+by the `ff-score` Edge Function (called by the first member to open the league
+after Monday noon).
 
 ---
 

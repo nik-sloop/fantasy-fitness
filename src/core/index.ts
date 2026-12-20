@@ -5,3 +5,4 @@ export * from './scoring';
 export * from './league';
 export * from './dates';
 export * from './draft';
+export * from './week';
