@@ -337,13 +337,25 @@ goal's tier during review.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Framework | **Next.js (App Router) + TypeScript** | Deploys easily, SSR for fast loads |
+| Framework | **Vite + React + TypeScript** (static SPA) | GitHub Pages only serves static files, so no SSR or API routes |
+| Routing | React Router with **hash routes** (`/#/league/…`) | Deep links and refreshes work on Pages without a 404 workaround |
 | Styling | Tailwind CSS | Fast mobile UI |
-| PWA | Web app manifest + service worker | Home-screen install, standalone mode, icons |
-| Backend | **Supabase** (Postgres, Auth, Realtime, Storage) | No custom server; realtime for live scoreboards; works with Expo later |
-| Scheduled jobs | Supabase `pg_cron` + Edge Function | Weekly lock, scoring, next-week setup |
-| Hosting | Vercel | Free tier is plenty for a friend group |
+| PWA | Web app manifest + service worker (`vite-plugin-pwa`) | Home-screen install, standalone mode, icons |
+| Backend | **Supabase** (Postgres, Auth, Realtime, Storage) | All server logic lives here; realtime for live scoreboards; works with Expo later |
+| Scheduled jobs | Supabase `pg_cron` + SQL functions | Weekly lock, scoring, next-week setup |
+| Hosting | **GitHub Pages**, deployed by a GitHub Actions workflow on push to `main` | Free, no extra account. URL: `https://nik-sloop.github.io/fantasy-fitness/` |
 | Push (later) | Web Push (iOS 16.4+ supports it for home-screen apps) | "Your opponent just logged a run 👀" |
+
+**Shared Supabase project:** The app uses the existing project
+`fvogpbastdtmiawkljmh` (shared with a golf side project). To stay isolated:
+- All tables are prefixed **`ff_`** in `public` (e.g. `ff_leagues`), and so are
+  functions and cron jobs. Nothing touches the golf tables.
+- `auth.users` is shared, so one login works for both apps. That's fine for friends.
+- Auth settings are project-wide. The email template must contain **both** the
+  link (`{{ .ConfirmationURL }}`) and the code (`{{ .Token }}`) so the golf
+  app's login keeps working. Redirect URLs are *added*, never replaced.
+- Only the public anon key ships in the client. RLS on every `ff_` table is
+  the security boundary.
 
 **Key PWA gotcha:** On iPhone, a home-screen app has **separate storage from
 Safari**. A magic link opens in Safari and logs in *there*, not in the installed
@@ -357,6 +369,7 @@ unchanged, along with the same Supabase backend.
 ### 7.1 Data model (Postgres)
 
 ```
+-- all tables below are prefixed ff_ in the database
 profiles          id (= auth user), display_name, avatar_url, timezone
 leagues           id, name, commissioner_id, invite_code, timezone, created_at
 league_members    league_id, user_id, joined_at, role (commissioner|member)
@@ -392,7 +405,7 @@ Live scores are computed on the fly from `log_entries` during an open week.
 
 ## 8. Build phases
 
-1. **Foundation:** Next.js + Tailwind + PWA shell, Supabase project, OTP auth,
+1. **Foundation:** Vite + React + Tailwind + PWA shell, GitHub Pages deploy, Supabase project, OTP auth,
    create/join league via invite link.
 2. **Core engine:** `src/core/` templates, breakdown, difficulty, scoring,
    schedule, with unit tests.
@@ -408,7 +421,7 @@ Live scores are computed on the fly from `log_entries` during an open week.
 
 ## 9. Open questions
 
-- Do we already have a Supabase account and a Vercel account to deploy to?
+- ~~Supabase / hosting~~ → shared Supabase project + GitHub Pages (decided)
 - App name / branding?
 - Should weekly goals be equally weighted, or can members weight a "main" goal?
   (v1: equal)
