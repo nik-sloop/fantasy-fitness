@@ -11,9 +11,9 @@ See **[SPEC.md](SPEC.md)** for the full product design.
 | Phase | What | State |
 |---|---|---|
 | 1 | App shell, PWA, sign-in, create/join leagues by invite link | ✅ Done |
-| 2 | Core engine: 57 goal templates, weekly breakdown, difficulty, scoring, schedule, standings | ✅ Done (37 tests) |
-| 3 | Season setup + Goal Draft (league approval) | Next |
-| 4 | Logging, live matchups, weekly lock & scoring, standings | |
+| 2 | Core engine: 57 goal templates, weekly breakdown, difficulty, scoring, schedule, standings | ✅ Done |
+| 3 | Season setup, Goal Draft (approve/challenge, commissioner tools), start season + schedule | ✅ Done (44 engine tests) |
+| 4 | Logging, live matchups, weekly lock & scoring, standings | Next |
 | 5 | Feed, IR weeks, playoffs, recaps | |
 
 ## Stack

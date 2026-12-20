@@ -24,6 +24,10 @@ export function errorMessage(err: unknown): string {
     'league is full': 'That league is full.',
     'Invalid login credentials': 'Wrong email or password.',
     'User already registered': 'An account with that email already exists. Try signing in.',
+    'season in progress': 'A season is in progress. The roster is locked until it ends.',
+    'ff_seasons_one_open': 'This league already has a season set up.',
+    'ff_goals_season_id_user_id_template_id_key': 'You already have that goal.',
+    'ff_seasons_start_date_check': 'Seasons start on a Monday.',
   };
   for (const [k, v] of Object.entries(known)) if (msg.includes(k)) return v;
   return msg;

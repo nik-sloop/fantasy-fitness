@@ -269,8 +269,15 @@ addition, for "do X, N times/week" goals that need league approval.
 - A challenge returns the goal to the owner to **revise** (or reply). The
   commissioner can dismiss a challenge.
 - **Auto-approve** at the draft deadline if there are no open challenges.
+- **Editing a goal** during the draft clears its reviews, commissioner approval
+  and tier override, so the league re-reviews the new version.
+- **Commissioner's own goals** need approval from the other members like anyone
+  else's (the commissioner can't approve their own).
+- **Starting the season** requires ≥ 4 members, each with a valid 3–max goal set,
+  every goal approved. Goals and the roster then lock: no joining, leaving or
+  removing members until the season ends.
 - **Mid-season:** One goal change per member per season, which goes through the
-  same approval flow and applies from the next week.
+  same approval flow and applies from the next week. *(Later phase.)*
 
 ### 5.2 Difficulty multipliers
 
@@ -303,7 +310,11 @@ allowed weight loss is never the optimal strategy:
 
 Reviewers can see the tier. Part of approval is judging whether the **baseline is
 honest**, since the multiplier depends on it. The commissioner can lower a
-goal's tier during review.
+goal's tier during review (never raise it).
+
+Tiers and weekly targets are **always computed from the goal's baseline/target
+by the TypeScript core**, never stored, so they can't drift. Only the
+commissioner's `tier_override` is stored.
 
 ### 5.3 Logging integrity (honor system plus visibility)
 - All logs are visible to the league (e.g. "Alex logged 5.2 mi run").

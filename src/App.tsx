@@ -8,6 +8,9 @@ import Home from './pages/Home';
 import Join from './pages/Join';
 import League from './pages/League';
 import Me from './pages/Me';
+import MyGoals, { EditGoal, PickGoal } from './pages/MyGoals';
+import Review from './pages/Review';
+import SeasonSetup from './pages/SeasonSetup';
 import ProfileSetup from './pages/ProfileSetup';
 import SignIn from './pages/SignIn';
 
@@ -34,6 +37,12 @@ function Gate() {
       <Route path="/" element={<Home />} />
       <Route path="/league/new" element={<CreateLeague />} />
       <Route path="/league/:id" element={<League />} />
+      <Route path="/league/:id/season" element={<SeasonSetup />} />
+      <Route path="/league/:id/goals" element={<MyGoals />} />
+      <Route path="/league/:id/goals/new" element={<PickGoal />} />
+      <Route path="/league/:id/goals/new/:templateId" element={<EditGoal />} />
+      <Route path="/league/:id/goals/edit/:goalId" element={<EditGoal />} />
+      <Route path="/league/:id/review" element={<Review />} />
       <Route path="/join" element={<Join />} />
       <Route path="/join/:code" element={<Join />} />
       <Route path="/goals" element={<Goals />} />
