@@ -14,7 +14,8 @@ See **[SPEC.md](SPEC.md)** for the full product design.
 | 2 | Core engine: 57 goal templates, weekly breakdown, difficulty, scoring, schedule, standings | ✅ Done |
 | 3 | Season setup, Goal Draft (approve/challenge, commissioner tools), start season + schedule | ✅ Done (44 engine tests) |
 | 4 | Logging, live matchups, weekly lock & scoring, standings, activity | ✅ Done (56 tests) |
-| 5 | Feed, IR weeks, playoffs, recaps | Next |
+| 5 | Feed (posts, comments, reactions), flags & voids, IR weeks, playoffs, season recap | ✅ Done (64 tests) |
+| 6 | Later: web push, photos, Expo app, Apple Health / Strava | |
 
 ## Stack
 
@@ -65,7 +66,10 @@ the database refuses new or changed logs for it.
 Final results are written by the `ff-score` Edge Function. There's no cron: the
 first person to open the league after a week locks triggers it (any member can,
 and it's idempotent). The function writes `ff_weekly_scores` and
-`ff_game_results`, which drive the standings.
+`ff_game_results`, which drive the standings. It skips IR weeks and voided logs.
+After the last regular-season week it seeds the playoffs from the standings,
+schedules each round as the previous one finishes, and marks the season
+complete with its champion.
 
 To change the function:
 

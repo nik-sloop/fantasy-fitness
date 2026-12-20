@@ -41,16 +41,19 @@ export interface WeekInput {
   logs: SeasonLog[];
   /** Members on injured reserve this week (no score, no games). */
   irUsers?: Set<string>;
+  /** Weeks including playoffs (default nWeeks). Playoff weeks reuse the last week's targets. */
+  totalWeeks?: number;
 }
 
 /** Logs per goal, split into weeks (index = week). Logs outside the season are dropped. */
 function logsByGoalAndWeek(input: WeekInput): Map<string, LogEntry[][]> {
   const out = new Map<string, LogEntry[][]>();
-  for (const g of input.goals) out.set(g.id, Array.from({ length: input.nWeeks }, () => []));
+  const total = Math.max(input.totalWeeks ?? input.nWeeks, input.nWeeks);
+  for (const g of input.goals) out.set(g.id, Array.from({ length: total }, () => []));
   for (const l of input.logs) {
     const w = weekIndexFor(input.startDate, l.date);
     const weeks = out.get(l.goalId);
-    if (weeks && w >= 0 && w < input.nWeeks) weeks[w].push({ date: l.date, value: Number(l.value) });
+    if (weeks && w >= 0 && w < total) weeks[w].push({ date: l.date, value: Number(l.value) });
   }
   return out;
 }

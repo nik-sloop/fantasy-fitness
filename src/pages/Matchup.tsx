@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { fmtScore, GoalProgress, Who } from '../components/play';
+import { fmtScore, GoalProgress, weekName, Who } from '../components/play';
 import { LeagueLoader } from '../components/LeagueLoader';
 import { Card, ErrorText, Screen } from '../components/ui';
 import { addDays, median, weekIndexFor, weekLockTime, type MemberWeekScore } from '../core';
@@ -16,9 +16,15 @@ export default function Matchup() {
   );
 }
 
-/** A member's opponent in week w: a user id, or null for the median (bye). undefined if not scheduled. */
+/**
+ * A member's opponent in week w: a user id, or null for the median (bye).
+ * undefined if not scheduled (out of the playoffs, or the round isn't set yet).
+ */
 export function opponentOf(data: LeagueData, w: number, userId: string): string | null | undefined {
-  const g = data.matchups.find((m) => m.week_index === w && !m.is_playoff && (m.home_id === userId || m.away_id === userId));
+  const playoff = w >= (data.season?.n_weeks ?? 0);
+  const g = data.matchups.find(
+    (m) => m.week_index === w && m.is_playoff === playoff && (m.home_id === userId || m.away_id === userId),
+  );
   if (!g) return undefined;
   return g.home_id === userId ? g.away_id : g.home_id;
 }
@@ -38,7 +44,7 @@ function MatchupView({ data }: { data: LeagueData }) {
   const w = Number(wParam);
   const [focus, setFocus] = useState(user ?? me);
 
-  if (!season || season.status === 'draft' || !Number.isInteger(w) || w < 0 || w >= season.n_weeks) {
+  if (!season || season.status === 'draft' || !Number.isInteger(w) || w < 0 || w >= data.totalWeeks) {
     return (
       <Screen title="Matchup" back={`/league/${league.id}`}>
         <ErrorText>Week not found.</ErrorText>
@@ -50,10 +56,14 @@ function MatchupView({ data }: { data: LeagueData }) {
   const byUser = new Map(scores.map((s) => [s.userId, s]));
   const med = median(scores.map((s) => s.score));
   const phase = weekPhase(data, w);
+  const playoff = w >= season.n_weeks;
+  const ir = data.irByWeek.get(w) ?? new Set<string>();
   const opp = opponentOf(data, w, focus);
-  const games = data.matchups.filter((m) => m.week_index === w && !m.is_playoff);
+  const oppOnIr = !!opp && ir.has(opp);
+  const games = data.matchups.filter((m) => m.week_index === w && m.is_playoff === playoff);
+  const showScore = (id: string | null) => (id && ir.has(id) ? 'IR' : fmtScore(id ? byUser.get(id)?.score : med));
   const logCount = (goalId: string) =>
-    data.logs.filter((l) => l.goal_id === goalId && weekIndexFor(season.start_date, l.logged_for) === w).length;
+    data.logs.filter((l) => l.goal_id === goalId && !l.voided && weekIndexFor(season.start_date, l.logged_for) === w).length;
 
   const lock = weekLockTime(season.start_date, w, league.timezone);
   const phaseText = {
@@ -64,30 +74,52 @@ function MatchupView({ data }: { data: LeagueData }) {
   }[phase];
 
   return (
-    <Screen title={`Week ${w + 1}`} back={`/league/${league.id}`}>
+    <Screen title={weekName(season, w)} back={`/league/${league.id}`}>
       <div className="space-y-5">
         <p className={`text-sm font-semibold ${phase === 'final' ? 'text-ink-300' : 'text-lime-300'}`}>{phaseText}</p>
 
-        <Card className="space-y-4">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <Who data={data} id={focus} />
-            <span className="text-ink-500 text-xs">vs</span>
-            <Who data={data} id={opp ?? null} align="right" />
-          </div>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-            <BigScore s={byUser.get(focus)?.score} other={opp ? byUser.get(opp)?.score : med} />
-            <span />
-            <BigScore s={opp ? byUser.get(opp)?.score : med} other={byUser.get(focus)?.score} right />
-          </div>
-          {season.vs_median && opp && (
-            <p className="text-xs text-ink-400 text-center">
-              Also playing the league median: {fmtScore(med)}
+        {ir.has(focus) ? (
+          <Card>
+            <p className="font-semibold">
+              🩹 {focus === me ? 'You’re' : `${data.memberById.get(focus)?.profile?.display_name ?? 'They'}’s`} on IR this week. No win, no loss.
             </p>
-          )}
-        </Card>
+          </Card>
+        ) : opp === undefined ? (
+          <Card>
+            <p className="text-sm text-ink-300">
+              {playoff
+                ? data.season?.playoff_seeds?.includes(focus)
+                  ? 'This round’s matchups are set when the previous week locks (Monday noon).'
+                  : 'Not in the playoffs. Your scores still count toward the consolation ladder.'
+                : 'Not on this week’s schedule.'}
+            </p>
+          </Card>
+        ) : (
+          <Card className="space-y-4">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <Who data={data} id={focus} />
+              <span className="text-ink-500 text-xs">vs</span>
+              <Who data={data} id={oppOnIr ? null : opp} align="right" />
+            </div>
+            <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+              <BigScore s={byUser.get(focus)?.score} other={opp && !oppOnIr ? byUser.get(opp)?.score : med} />
+              <span />
+              <BigScore s={opp && !oppOnIr ? byUser.get(opp)?.score : med} other={byUser.get(focus)?.score} right />
+            </div>
+            {oppOnIr && (
+              <p className="text-xs text-ink-400 text-center">
+                {data.memberById.get(opp!)?.profile?.display_name ?? 'Your opponent'} is on IR, so you play the league median.
+              </p>
+            )}
+            {playoff && <p className="text-xs text-ink-400 text-center">Win and advance. Ties go to the better seed.</p>}
+            {!playoff && season.vs_median && opp && !oppOnIr && (
+              <p className="text-xs text-ink-400 text-center">Also playing the league median: {fmtScore(med)}</p>
+            )}
+          </Card>
+        )}
 
         <Side data={data} s={byUser.get(focus)} logCount={logCount} />
-        {opp && <Side data={data} s={byUser.get(opp)} logCount={logCount} />}
+        {opp && !oppOnIr && <Side data={data} s={byUser.get(opp)} logCount={logCount} />}
 
         <Card>
           <p className="font-bold mb-2">All games</p>
@@ -101,16 +133,22 @@ function MatchupView({ data }: { data: LeagueData }) {
                     className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${mine ? 'bg-lime-300/10 ring-1 ring-lime-300/30' : 'bg-white/5'}`}
                   >
                     <span className="flex-1 truncate text-left">{name(data, g.home_id)}</span>
-                    <span className="font-bold tabular-nums">{fmtScore(byUser.get(g.home_id)?.score)}</span>
+                    <span className="font-bold tabular-nums">{showScore(g.home_id)}</span>
                     <span className="text-ink-500 text-xs">–</span>
-                    <span className="font-bold tabular-nums">{fmtScore(g.away_id ? byUser.get(g.away_id)?.score : med)}</span>
+                    <span className="font-bold tabular-nums">{showScore(g.away_id)}</span>
                     <span className="flex-1 truncate text-right">{name(data, g.away_id)}</span>
                   </button>
                 </li>
               );
             })}
           </ul>
-          <p className="text-xs text-ink-400 mt-3">League median this week: {fmtScore(med)}</p>
+          {games.length === 0 && <p className="text-sm text-ink-400">Not set yet.</p>}
+          {!playoff && <p className="text-xs text-ink-400 mt-3">League median this week: {fmtScore(med)}</p>}
+          {ir.size > 0 && (
+            <p className="text-xs text-ink-400 mt-1">
+              On IR: {[...ir].map((u) => data.memberById.get(u)?.profile?.display_name ?? '?').join(', ')}
+            </p>
+          )}
         </Card>
       </div>
     </Screen>

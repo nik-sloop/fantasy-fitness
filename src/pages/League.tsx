@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { LeagueLoader } from '../components/LeagueLoader';
 import { Avatar, Button, Card, ErrorText, LinkButton, Screen } from '../components/ui';
-import { addDays, generateSchedule, getTemplate, localDate, median, weekIndexFor } from '../core';
+import { addDays, generateSchedule, localDate, median, weekIndexFor } from '../core';
 import { inviteUrl, leaveLeague, removeMember, renameLeague } from '../lib/api';
 import { formatDateTime, formatDay, timeUntil } from '../lib/dates';
 import { startSeason } from '../lib/season';
 import { errorMessage } from '../lib/supabase';
 import type { LeagueData } from '../lib/useLeague';
-import { fmtScore, GoalProgress, Who } from '../components/play';
-import { formatLog } from '../lib/logInput';
+import { fmtScore, GoalProgress, weekName, Who } from '../components/play';
+import { FeedList } from './Feed';
 import { opponentOf, weekPhase } from './Matchup';
 import { awaitingMyReview } from './Review';
 
@@ -56,15 +56,24 @@ function LeagueView({ data, reload }: { data: LeagueData; reload: () => Promise<
       <div className="space-y-5">
         <ErrorText>{error}</ErrorText>
 
-        {!season && <NoSeason data={data} />}
+        {season?.status === 'complete' && (
+          <>
+            <Recap data={data} />
+            {data.bracket && <BracketCard data={data} />}
+            <Standings data={data} />
+          </>
+        )}
+        {(!season || season.status === 'complete') && <NoSeason data={data} />}
         {season?.status === 'draft' && <DraftPanel data={data} act={act} />}
-        {season && season.status !== 'draft' && (
+        {(season?.status === 'active' || season?.status === 'playoffs') && (
           <>
             <ThisWeek data={data} />
             <MyWeek data={data} />
+            {data.bracket && <BracketCard data={data} />}
             <Standings data={data} />
-            <Activity data={data} />
-            <SchedulePanel data={data} />
+            <FeedPreview data={data} reload={reload} />
+            {season.status === 'active' && <IrLink data={data} />}
+            {data.week < season.n_weeks && <SchedulePanel data={data} />}
           </>
         )}
 
@@ -170,10 +179,11 @@ function InviteCard({ code, name }: { code: string; name: string }) {
 
 function NoSeason({ data }: { data: LeagueData }) {
   const needed = Math.max(0, MIN_MEMBERS - data.members.length);
+  const again = data.season?.status === 'complete';
   return (
     <Card className="text-center py-6">
-      <div className="text-4xl mb-2">📅</div>
-      <p className="font-bold">No season yet</p>
+      <div className="text-4xl mb-2">{again ? '🔁' : '📅'}</div>
+      <p className="font-bold">{again ? 'Run it back?' : 'No season yet'}</p>
       <p className="text-sm text-ink-300 mt-1 mb-4">
         {data.isCommish
           ? 'Set the start date and rules, then everyone drafts their goals.'
@@ -182,7 +192,7 @@ function NoSeason({ data }: { data: LeagueData }) {
       </p>
       {data.isCommish && (
         <LinkButton to={`/league/${data.league.id}/season`} className="w-full">
-          Set up the season
+          {again ? 'Set up the next season' : 'Set up the season'}
         </LinkButton>
       )}
     </Card>
@@ -319,7 +329,7 @@ function SchedulePanel({ data }: { data: LeagueData }) {
 // ── Season in play ───────────────────────────────────────────────────────────
 
 /** The week to feature: this week, clamped to the season. */
-const featuredWeek = (data: LeagueData) => Math.min(Math.max(data.week, 0), data.season!.n_weeks - 1);
+const featuredWeek = (data: LeagueData) => Math.min(Math.max(data.week, 0), data.totalWeeks - 1);
 
 function ThisWeek({ data }: { data: LeagueData }) {
   const { season, me, league } = data;
@@ -328,30 +338,41 @@ function ThisWeek({ data }: { data: LeagueData }) {
   const scores = data.scoresForWeek(w);
   const byUser = new Map(scores.map((s) => [s.userId, s.score]));
   const med = median(scores.map((s) => s.score));
+  const ir = data.irByWeek.get(w) ?? new Set<string>();
+  const playoff = w >= season.n_weeks;
   const opp = opponentOf(data, w, me);
+  const oppOnIr = !!opp && ir.has(opp);
   const phase = weekPhase(data, w);
   const mine = byUser.get(me);
-  const theirs = opp ? byUser.get(opp) : med;
+  const theirs = opp && !oppOnIr ? byUser.get(opp) : med;
   const label = { upcoming: 'Up first', live: 'This week · live', locking: 'Last week · locking Monday noon', final: 'Final' }[phase];
+  const myRank = [...scores].sort((a, b) => b.score - a.score).findIndex((s) => s.userId === me) + 1;
 
   return (
     <Link to={`/league/${league.id}/week/${w}`} className="block">
       <Card className="space-y-3 active:bg-white/[0.06]">
         <div className="flex items-baseline justify-between">
           <p className="text-[11px] uppercase tracking-wider font-bold text-lime-300">{label}</p>
-          <p className="text-sm text-ink-400 font-semibold">
-            Week {w + 1} of {season.n_weeks}
-          </p>
+          <p className="text-sm text-ink-400 font-semibold">{playoff ? `🏆 ${weekName(season, w)}` : `Week ${w + 1} of ${season.n_weeks}`}</p>
         </div>
-        {opp === undefined ? (
-          <p className="text-sm text-ink-300">You’re not on this week’s schedule.</p>
+        {ir.has(me) ? (
+          <p className="text-sm text-ink-300">🩹 You’re on IR this week. No win, no loss. Rest up.</p>
+        ) : opp === undefined ? (
+          <p className="text-sm text-ink-300">
+            {playoff
+              ? season.playoff_seeds?.includes(me)
+                ? 'Your playoff opponent is set when last week locks (Monday noon).'
+                : `Consolation ladder: you’re #${myRank || '–'} of ${scores.length} this week with ${fmtScore(mine)}.`
+              : 'You’re not on this week’s schedule.'}
+          </p>
         ) : (
           <>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <Who data={data} id={me} />
               <span className="text-ink-500 text-xs">vs</span>
-              <Who data={data} id={opp} align="right" />
+              <Who data={data} id={oppOnIr ? null : opp} align="right" />
             </div>
+            {oppOnIr && <p className="text-xs text-ink-400">Your opponent is on IR, so you play the league median.</p>}
             <div className="flex items-end justify-between">
               <p className={`text-4xl font-black tabular-nums ${mine !== undefined && theirs !== undefined && mine > theirs ? 'text-lime-300' : ''}`}>
                 {phase === 'upcoming' ? '–' : fmtScore(mine)}
@@ -360,7 +381,7 @@ function ThisWeek({ data }: { data: LeagueData }) {
                 {phase === 'upcoming' ? '–' : fmtScore(theirs)}
               </p>
             </div>
-            {season.vs_median && phase !== 'upcoming' && (
+            {season.vs_median && !playoff && phase !== 'upcoming' && (
               <p className="text-xs text-ink-400">
                 League median {fmtScore(med)} ·{' '}
                 {mine === undefined ? '' : mine > med ? 'you’re above it' : mine < med ? 'you’re below it' : 'you’re right on it'}
@@ -380,11 +401,11 @@ function MyWeek({ data }: { data: LeagueData }) {
   const w = featuredWeek(data);
   const mine = data.scoresForWeek(w).find((s) => s.userId === me);
   if (!mine?.goals.length) return null;
-  const count = (goalId: string) => data.logs.filter((l) => l.goal_id === goalId && weekIndexFor(season.start_date, l.logged_for) === w).length;
+  const count = (goalId: string) => data.logs.filter((l) => l.goal_id === goalId && !l.voided && weekIndexFor(season.start_date, l.logged_for) === w).length;
   return (
     <Card>
       <p className="font-bold mb-1">
-        Your goals <span className="text-ink-400 font-normal">· week {w + 1}</span>
+        Your goals <span className="text-ink-400 font-normal">· {weekName(season, w).toLowerCase()}</span>
       </p>
       {mine.goals.map((g) => (
         <GoalProgress
@@ -402,12 +423,12 @@ function MyWeek({ data }: { data: LeagueData }) {
 function Standings({ data }: { data: LeagueData }) {
   const { season } = data;
   if (!season) return null;
-  const played = season.last_scored_week + 1;
+  const played = Math.min(season.last_scored_week + 1, season.n_weeks);
   return (
     <Card>
       <div className="flex items-baseline justify-between mb-2">
         <p className="font-bold">Standings</p>
-        <p className="text-xs text-ink-400">{played ? `After week ${played}` : 'After week 1 locks'}</p>
+        <p className="text-xs text-ink-400">{played === season.n_weeks ? 'Final regular season' : played ? `After week ${played}` : 'After week 1 locks'}</p>
       </div>
       <table className="w-full text-sm">
         <thead>
@@ -441,57 +462,145 @@ function Standings({ data }: { data: LeagueData }) {
   );
 }
 
-function Activity({ data }: { data: LeagueData }) {
-  const [more, setMore] = useState(false);
-  const recent = data.logs.slice(0, more ? 40 : 8);
-  if (!recent.length) {
-    return (
-      <Card>
-        <p className="font-bold mb-1">Activity</p>
-        <p className="text-sm text-ink-400">No logs yet. Be the first.</p>
-      </Card>
-    );
-  }
+
+function IrLink({ data }: { data: LeagueData }) {
+  const { season, me, league } = data;
+  if (!season) return null;
+  const used = data.social.ir.filter((r) => r.user_id === me).length;
+  const left = season.ir_weeks_allowed - used;
+  if (season.ir_weeks_allowed === 0) return null;
   return (
-    <Card>
-      <p className="font-bold mb-2">Activity</p>
-      <ul className="space-y-2.5">
-        {recent.map((l) => {
-          const m = data.memberById.get(l.user_id);
-          const goal = data.goalById.get(l.goal_id);
-          if (!goal) return null;
-          const t = getTemplate(goal.template_id);
-          return (
-            <li key={l.id} className="flex items-start gap-2 text-sm">
-              <span className="text-lg leading-5">{t.emoji}</span>
-              <div className="flex-1 min-w-0">
-                <p>
-                  <b>{l.user_id === data.me ? 'You' : (m?.profile?.display_name ?? '?')}</b> · {t.name}: {formatLog(t, l.value)}
-                </p>
-                <p className="text-xs text-ink-400 truncate">
-                  {ago(l.created_at)}
-                  {l.logged_for !== data.today && ` · for ${formatDay(l.logged_for)}`}
-                  {l.note && ` · “${l.note}”`}
-                </p>
+    <Link to={`/league/${league.id}/ir`} className="block">
+      <Card className="flex items-center justify-between active:bg-white/[0.06]">
+        <p className="font-semibold">🩹 Injured reserve</p>
+        <p className="text-sm text-ink-400">
+          {left} week{left === 1 ? '' : 's'} left ›
+        </p>
+      </Card>
+    </Link>
+  );
+}
+
+function FeedPreview({ data, reload }: { data: LeagueData; reload: () => Promise<void> }) {
+  const posts = data.social.posts.length;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-baseline justify-between px-1">
+        <p className="font-bold">Feed</p>
+        <Link to={`/league/${data.league.id}/feed`} className="text-sm font-semibold text-lime-300">
+          Open the feed{posts ? ` · ${posts} post${posts === 1 ? '' : 's'}` : ''} ›
+        </Link>
+      </div>
+      <FeedList data={data} reload={reload} limit={3} />
+    </div>
+  );
+}
+
+/** Playoff bracket: final scores where known, live scores for the round in play. */
+function BracketCard({ data }: { data: LeagueData }) {
+  const { season, bracket: b, league } = data;
+  if (!season || !b) return null;
+  const name = (id: string) => data.memberById.get(id)?.profile?.display_name ?? '?';
+  const seed = (id: string) => b.seeds.indexOf(id) + 1;
+  return (
+    <Card className="space-y-4">
+      <div className="flex items-baseline justify-between">
+        <p className="font-bold">🏆 Playoffs</p>
+        <p className="text-xs text-ink-400">Top {season.playoff_size} · better seed wins ties</p>
+      </div>
+      {b.rounds.map((r) => {
+        const live = !r.games.every((g) => g.winner) ? new Map(data.scoresForWeek(r.week).map((s) => [s.userId, s.score])) : null;
+        return (
+          <Link key={r.week} to={`/league/${league.id}/week/${r.week}`} className="block space-y-1.5">
+            <p className="text-sm font-semibold text-ink-300">
+              {weekName(season, r.week)} · {formatDay(addDays(season.start_date, r.week * 7), { month: 'short', day: 'numeric' })}
+              {live && r.week === data.week && <span className="text-lime-300"> · live</span>} ›
+            </p>
+            {r.games.map((g) => (
+              <div key={g.home} className="rounded-xl bg-white/5 px-3 py-2 text-sm space-y-0.5">
+                {[g.home, g.away].map((u) => {
+                  const score = u === g.home ? g.homeScore : g.awayScore;
+                  const shown = score ?? live?.get(u);
+                  return (
+                    <div key={u} className={`flex items-center gap-2 ${g.winner && g.winner !== u ? 'text-ink-500' : ''} ${u === data.me ? 'text-lime-300' : ''}`}>
+                      <span className="w-4 text-xs text-ink-500">{seed(u)}</span>
+                      <span className="flex-1 truncate">
+                        {name(u)}
+                        {g.winner === u && ' ✓'}
+                      </span>
+                      <span className="tabular-nums font-bold">{score === undefined && r.week > data.week ? '' : fmtScore(shown)}</span>
+                    </div>
+                  );
+                })}
               </div>
-            </li>
-          );
-        })}
-      </ul>
-      {data.logs.length > 8 && (
-        <button className="text-sm font-semibold text-ink-300 mt-3" onClick={() => setMore(!more)}>
-          {more ? 'Show less' : 'Show more'}
-        </button>
+            ))}
+            {r.byes.length > 0 && <p className="text-xs text-ink-400">Bye: {r.byes.map(name).join(', ')}</p>}
+          </Link>
+        );
+      })}
+      {b.champion && (
+        <p className="text-center font-bold text-lime-300">
+          🏆 {name(b.champion)} {b.champion === data.me ? '(you!)' : ''} wins it all
+        </p>
       )}
     </Card>
   );
 }
 
-function ago(iso: string): string {
-  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
+function Recap({ data }: { data: LeagueData }) {
+  const { season, table, me } = data;
+  if (!season) return null;
+  const name = (id: string) => (id === me ? 'You' : (data.memberById.get(id)?.profile?.display_name ?? '?'));
+  const emoji = (id: string) => data.memberById.get(id)?.profile?.avatar_emoji ?? '💪';
+  const champion = season.champion_id;
+
+  const awards: { icon: string; title: string; who: string; detail: string }[] = [];
+  if (data.bracket?.runnerUp) awards.push({ icon: '🥈', title: 'Runner-up', who: data.bracket.runnerUp, detail: 'Made the final' });
+  if (table[0]) awards.push({ icon: '👑', title: 'Regular-season champ', who: table[0].userId, detail: `${table[0].wins}-${table[0].losses}-${table[0].ties}` });
+  const mostPoints = [...table].sort((a, b) => b.pointsFor - a.pointsFor)[0];
+  if (mostPoints?.pointsFor) awards.push({ icon: '📈', title: 'Most points', who: mostPoints.userId, detail: `${mostPoints.pointsFor.toFixed(0)} in the regular season` });
+  const best = [...data.finalScores].sort((a, b) => b.score - a.score)[0];
+  if (best) awards.push({ icon: '🔥', title: 'Best week', who: best.user_id, detail: `${fmtScore(best.score)} in ${weekName(season, best.week_index).toLowerCase()}` });
+  const logCounts = new Map<string, number>();
+  for (const l of data.logs) if (!l.voided) logCounts.set(l.user_id, (logCounts.get(l.user_id) ?? 0) + 1);
+  const grinder = [...logCounts].sort((a, b) => b[1] - a[1])[0];
+  if (grinder) awards.push({ icon: '📝', title: 'Grinder', who: grinder[0], detail: `${grinder[1]} logs` });
+  const perfect = new Map<string, number>();
+  for (let w = 0; w < data.totalWeeks; w++) {
+    for (const s of data.scoresForWeek(w)) if (s.goals.length && s.goals.every((g) => g.pct >= 100)) perfect.set(s.userId, (perfect.get(s.userId) ?? 0) + 1);
+  }
+  const perfectTop = [...perfect].sort((a, b) => b[1] - a[1])[0];
+  if (perfectTop) awards.push({ icon: '🎯', title: 'Perfectionist', who: perfectTop[0], detail: `${perfectTop[1]} weeks with every goal hit` });
+
+  return (
+    <Card className="space-y-4 border-lime-300/30 bg-lime-300/[0.06]">
+      <div className="text-center space-y-1">
+        <p className="text-[11px] uppercase tracking-wider font-bold text-lime-300">Season complete</p>
+        {champion ? (
+          <>
+            <div className="text-5xl">🏆</div>
+            <p className="text-2xl font-black">
+              {emoji(champion)} {name(champion)}
+            </p>
+            <p className="text-sm text-ink-300">{champion === me ? 'You’re the champion!' : 'League champion'}</p>
+          </>
+        ) : (
+          <p className="font-bold">Season over</p>
+        )}
+      </div>
+      <ul className="space-y-2">
+        {awards.map((a) => (
+          <li key={a.title} className="flex items-center gap-3">
+            <span className="text-2xl w-8 text-center">{a.icon}</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold">
+                {a.title}: {name(a.who)}
+              </p>
+              <p className="text-xs text-ink-400">{a.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 }

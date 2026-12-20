@@ -14,17 +14,21 @@ export default function SeasonSetup() {
 
 function SetupForm({ data }: { data: LeagueData }) {
   const navigate = useNavigate();
-  const { league, season, members, isCommish } = data;
+  const { league, members, isCommish } = data;
+  // A finished season's settings seed the next one.
+  const last = data.season;
+  const season = last?.status === 'complete' ? null : last;
   const editing = !!season;
   const back = `/league/${league.id}`;
 
   const initialStart = season?.start_date ?? defaultSeasonStart();
+  const base = season ?? last;
   const [start, setStart] = useState(initialStart);
-  const [weeks, setWeeks] = useState(season?.n_weeks ?? 10);
-  const [playoffs, setPlayoffs] = useState(season?.playoff_size ?? 4);
-  const [vsMedian, setVsMedian] = useState(season?.vs_median ?? true);
-  const [irWeeks, setIrWeeks] = useState(season?.ir_weeks_allowed ?? 1);
-  const [maxGoals, setMaxGoals] = useState(season?.max_goals ?? 5);
+  const [weeks, setWeeks] = useState(base?.n_weeks ?? 10);
+  const [playoffs, setPlayoffs] = useState(base?.playoff_size ?? 4);
+  const [vsMedian, setVsMedian] = useState(base?.vs_median ?? true);
+  const [irWeeks, setIrWeeks] = useState(base?.ir_weeks_allowed ?? 1);
+  const [maxGoals, setMaxGoals] = useState(base?.max_goals ?? 5);
   const [deadline, setDeadline] = useState(season ? toLocalInput(season.draft_deadline) : defaultDeadline(initialStart));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

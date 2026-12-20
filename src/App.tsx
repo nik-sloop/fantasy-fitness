@@ -7,6 +7,8 @@ import Goals from './pages/Goals';
 import Home from './pages/Home';
 import Join from './pages/Join';
 import League from './pages/League';
+import Feed from './pages/Feed';
+import InjuredReserve from './pages/InjuredReserve';
 import LogGoal from './pages/LogGoal';
 import Matchup from './pages/Matchup';
 import Me from './pages/Me';
@@ -48,6 +50,8 @@ function Gate() {
       <Route path="/league/:id/log/:goalId" element={<LogGoal />} />
       <Route path="/league/:id/week/:w" element={<Matchup />} />
       <Route path="/league/:id/week/:w/:user" element={<Matchup />} />
+      <Route path="/league/:id/feed" element={<Feed />} />
+      <Route path="/league/:id/ir" element={<InjuredReserve />} />
       <Route path="/join" element={<Join />} />
       <Route path="/join/:code" element={<Join />} />
       <Route path="/goals" element={<Goals />} />

@@ -372,6 +372,35 @@ function weekResults(pairings, scores, vsMedian) {
   }
   return results;
 }
+function standings(memberIds, results, weeklyScores) {
+  const rows = new Map(
+    memberIds.map((u) => [u, { userId: u, wins: 0, losses: 0, ties: 0, winPct: 0, pointsFor: 0, pointsAgainst: 0 }])
+  );
+  const h2h = /* @__PURE__ */ new Map();
+  for (const { userId, score: score2 } of weeklyScores) {
+    const row = rows.get(userId);
+    if (row) row.pointsFor = Math.round((row.pointsFor + score2) * 10) / 10;
+  }
+  for (const r of results) {
+    const row = rows.get(r.userId);
+    if (!row) continue;
+    if (r.outcome === "W") row.wins++;
+    else if (r.outcome === "L") row.losses++;
+    else row.ties++;
+    if (r.opponent !== MEDIAN) {
+      row.pointsAgainst = Math.round((row.pointsAgainst + r.pointsAgainst) * 10) / 10;
+      const k = `${r.userId}|${r.opponent}`;
+      h2h.set(k, (h2h.get(k) ?? 0) + (r.outcome === "W" ? 1 : r.outcome === "L" ? -1 : 0));
+    }
+  }
+  for (const row of rows.values()) {
+    const games = row.wins + row.losses + row.ties;
+    row.winPct = games ? (row.wins + row.ties / 2) / games : 0;
+  }
+  return [...rows.values()].sort(
+    (a, b) => b.winPct - a.winPct || b.pointsFor - a.pointsFor || (h2h.get(`${b.userId}|${a.userId}`) ?? 0) - (h2h.get(`${a.userId}|${b.userId}`) ?? 0)
+  );
+}
 
 // src/core/dates.ts
 var toUTC = (d) => {
@@ -432,11 +461,12 @@ function effectiveDifficulty(spec, nWeeks, tierOverride) {
 // src/core/week.ts
 function logsByGoalAndWeek(input) {
   const out = /* @__PURE__ */ new Map();
-  for (const g of input.goals) out.set(g.id, Array.from({ length: input.nWeeks }, () => []));
+  const total = Math.max(input.totalWeeks ?? input.nWeeks, input.nWeeks);
+  for (const g of input.goals) out.set(g.id, Array.from({ length: total }, () => []));
   for (const l of input.logs) {
     const w = weekIndexFor(input.startDate, l.date);
     const weeks = out.get(l.goalId);
-    if (weeks && w >= 0 && w < input.nWeeks) weeks[w].push({ date: l.date, value: Number(l.value) });
+    if (weeks && w >= 0 && w < total) weeks[w].push({ date: l.date, value: Number(l.value) });
   }
   return out;
 }
@@ -462,6 +492,56 @@ function resolveWeek(input, weekIndex) {
   return { scores, results: weekResults(input.pairings, map, input.vsMedian) };
 }
 
+// src/core/playoffs.ts
+function playoffRounds(size) {
+  return size === 6 ? 3 : size === 4 ? 2 : 0;
+}
+function totalWeeks(nWeeks, playoffSize) {
+  return nWeeks + playoffRounds(playoffSize);
+}
+function bracket(seeds, size, nWeeks, scoreFor) {
+  const field = seeds.slice(0, size);
+  const out = { seeds: field, rounds: [] };
+  const rounds = playoffRounds(size);
+  if (!rounds || field.length < size) return out;
+  const seedOf = new Map(field.map((u, i) => [u, i]));
+  const bySeed = (a, b) => seedOf.get(a) - seedOf.get(b);
+  let pow = 1;
+  while (pow * 2 <= field.length) pow *= 2;
+  const nByes = field.length === pow ? 0 : 2 * pow - field.length;
+  let byes = field.slice(0, nByes);
+  let playing = field.slice(nByes);
+  for (let r = 0; r < rounds; r++) {
+    const week = nWeeks + r;
+    const games = [];
+    for (let i = 0; i < playing.length / 2; i++) {
+      const home = playing[i];
+      const away = playing[playing.length - 1 - i];
+      const g = { home, away };
+      const hs = scoreFor(week, home);
+      const as = scoreFor(week, away);
+      if (hs !== void 0 && as !== void 0) {
+        g.homeScore = hs;
+        g.awayScore = as;
+        g.winner = compareScores(hs, as) === "L" ? away : home;
+      }
+      games.push(g);
+    }
+    out.rounds.push({ week, games, byes });
+    if (games.some((g) => !g.winner)) return out;
+    const next = [...byes, ...games.map((g) => g.winner)].sort(bySeed);
+    if (next.length === 1) {
+      const final = games[0];
+      out.champion = final.winner;
+      out.runnerUp = final.winner === final.home ? final.away : final.home;
+      return out;
+    }
+    byes = [];
+    playing = next;
+  }
+  return out;
+}
+
 // supabase/functions/ff-score/handler.ts
 var CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -469,6 +549,12 @@ var CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS"
 };
 var json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+var Fail = class extends Error {
+};
+var must = (r) => {
+  if (r.error) throw new Fail(r.error.message);
+  return r.data;
+};
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -488,24 +574,33 @@ Deno.serve(async (req) => {
   if (visErr) return json({ error: visErr.message }, 401);
   if (!visible) return json({ error: "season not found" }, 404);
   const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
-  const { data: season, error: sErr } = await db.from("ff_seasons").select("id, league_id, status, start_date, n_weeks, vs_median, last_scored_week, league:ff_leagues(timezone)").eq("id", seasonId).single();
-  if (sErr || !season) return json({ error: sErr?.message ?? "season not found" }, 500);
-  if (season.status !== "active") return json({ scored: [], last_scored_week: season.last_scored_week });
+  try {
+    return json(await score(db, seasonId));
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});
+async function score(db, seasonId) {
+  const season = must(
+    await db.from("ff_seasons").select("id, league_id, status, start_date, n_weeks, playoff_size, vs_median, last_scored_week, playoff_seeds, league:ff_leagues(timezone)").eq("id", seasonId).single()
+  );
+  if (season.status !== "active" && season.status !== "playoffs") {
+    return { scored: [], last_scored_week: season.last_scored_week, status: season.status };
+  }
   const tz = season.league.timezone;
-  const now = Date.now();
-  const due = [];
-  for (let w = season.last_scored_week + 1; w < season.n_weeks && now >= weekLockTime(season.start_date, w, tz).getTime(); w++) due.push(w);
-  if (due.length === 0) return json({ scored: [], last_scored_week: season.last_scored_week });
-  const [members, goals, logs, matchups] = await Promise.all([
+  const nWeeks = season.n_weeks;
+  const total = totalWeeks(nWeeks, season.playoff_size);
+  const [members, goals, logs, matchups, irRows, scoreRows, resultRows] = await Promise.all([
     db.from("ff_league_members").select("user_id").eq("league_id", season.league_id),
     db.from("ff_goals").select("id, user_id, template_id, baseline, target, plan, threshold, tier_override").eq("season_id", seasonId),
-    db.from("ff_logs").select("goal_id, logged_for, value").eq("season_id", seasonId),
-    db.from("ff_matchups").select("week_index, home_id, away_id").eq("season_id", seasonId).eq("is_playoff", false)
-  ]);
-  const failed = [members, goals, logs, matchups].find((r) => r.error);
-  if (failed) return json({ error: failed.error.message }, 500);
-  const memberIds = members.data.map((m) => m.user_id);
-  const seasonGoals = goals.data.map((g) => ({
+    db.from("ff_logs").select("goal_id, logged_for, value").eq("season_id", seasonId).eq("voided", false),
+    db.from("ff_matchups").select("week_index, home_id, away_id").eq("season_id", seasonId).eq("is_playoff", false),
+    db.from("ff_ir_weeks").select("user_id, week_index").eq("season_id", seasonId),
+    db.from("ff_weekly_scores").select("week_index, user_id, score").eq("season_id", seasonId),
+    db.from("ff_game_results").select("week_index, user_id, opponent, outcome, points_for, points_against").eq("season_id", seasonId)
+  ]).then((rs) => rs.map((r) => must(r)));
+  const memberIds = members.map((m) => m.user_id);
+  const seasonGoals = goals.map((g) => ({
     id: g.id,
     userId: g.user_id,
     tierOverride: g.tier_override,
@@ -517,33 +612,110 @@ Deno.serve(async (req) => {
       threshold: g.threshold === null ? void 0 : Number(g.threshold)
     }
   }));
-  const seasonLogs = logs.data.map((l) => ({ goalId: l.goal_id, date: l.logged_for, value: Number(l.value) }));
+  const seasonLogs = logs.map((l) => ({ goalId: l.goal_id, date: l.logged_for, value: Number(l.value) }));
+  const weekScores = /* @__PURE__ */ new Map();
+  const addScore = (w, u, s) => {
+    if (!weekScores.has(w)) weekScores.set(w, /* @__PURE__ */ new Map());
+    weekScores.get(w).set(u, s);
+  };
+  for (const r of scoreRows) addScore(r.week_index, r.user_id, Number(r.score));
+  const regularResults = resultRows.filter((r) => r.week_index < nWeeks).map((r) => ({
+    userId: r.user_id,
+    opponent: r.opponent,
+    outcome: r.outcome,
+    pointsFor: Number(r.points_for),
+    pointsAgainst: Number(r.points_against)
+  }));
+  const scoreFor = (w, u) => weekScores.get(w)?.get(u);
+  let last = season.last_scored_week;
+  let status = season.status;
+  let seeds = season.playoff_seeds;
+  const hasPlayoffs = playoffRounds(season.playoff_size) > 0 && memberIds.length >= season.playoff_size;
+  async function sync() {
+    if (last < nWeeks - 1) return;
+    if (!hasPlayoffs) {
+      const regular = [...weekScores.entries()].filter(([w]) => w < nWeeks).flatMap(([, m]) => [...m].map(([userId, score2]) => ({ userId, score: score2 })));
+      return complete(standings(memberIds, regularResults, regular)[0]?.userId ?? null);
+    }
+    if (!seeds) {
+      const regular = [...weekScores.entries()].filter(([w]) => w < nWeeks).flatMap(([, m]) => [...m].map(([userId, score2]) => ({ userId, score: score2 })));
+      const ranked = standings(memberIds, regularResults, regular).map((r) => r.userId);
+      must(await db.from("ff_seasons").update({ playoff_seeds: ranked.slice(0, season.playoff_size) }).eq("id", seasonId).is("playoff_seeds", null));
+      seeds = must(await db.from("ff_seasons").select("playoff_seeds").eq("id", seasonId).single()).playoff_seeds;
+    }
+    if (status === "active") {
+      must(await db.from("ff_seasons").update({ status: "playoffs" }).eq("id", seasonId).eq("status", "active"));
+      status = "playoffs";
+    }
+    const b = bracket(seeds, season.playoff_size, nWeeks, scoreFor);
+    const rows = b.rounds.flatMap(
+      (r) => r.games.map((g) => ({ season_id: seasonId, week_index: r.week, home_id: g.home, away_id: g.away, is_playoff: true }))
+    );
+    if (rows.length) must(await db.from("ff_matchups").upsert(rows, { onConflict: "season_id,week_index,home_id", ignoreDuplicates: true }));
+    if (b.champion && last >= total - 1) await complete(b.champion);
+  }
+  async function complete(champion) {
+    must(
+      await db.from("ff_seasons").update({ status: "complete", champion_id: champion, completed_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", seasonId).in("status", ["active", "playoffs"])
+    );
+    status = "complete";
+  }
+  await sync();
   const scored = [];
-  for (const w of due) {
-    const pairings = matchups.data.filter((m) => m.week_index === w).map((m) => ({ home: m.home_id, away: m.away_id }));
+  const now = Date.now();
+  while (status !== "complete" && last + 1 < total && now >= weekLockTime(season.start_date, last + 1, tz).getTime()) {
+    const w = last + 1;
+    const playoff = w >= nWeeks;
+    let pairings;
+    if (playoff) {
+      const round = bracket(seeds, season.playoff_size, nWeeks, scoreFor).rounds[w - nWeeks];
+      if (!round) throw new Fail(`playoff round for week ${w} is not set`);
+      pairings = round.games.map((g) => ({ home: g.home, away: g.away }));
+    } else {
+      pairings = matchups.filter((m) => m.week_index === w).map((m) => ({ home: m.home_id, away: m.away_id }));
+    }
+    const irUsers = playoff ? void 0 : new Set(irRows.filter((r) => r.week_index === w).map((r) => r.user_id));
     const { scores, results } = resolveWeek(
-      { startDate: season.start_date, nWeeks: season.n_weeks, members: memberIds, goals: seasonGoals, logs: seasonLogs, vsMedian: season.vs_median, pairings },
+      {
+        startDate: season.start_date,
+        nWeeks,
+        totalWeeks: total,
+        members: memberIds,
+        goals: seasonGoals,
+        logs: seasonLogs,
+        irUsers,
+        // Playoff weeks: bracket games only, no median game.
+        vsMedian: playoff ? false : season.vs_median,
+        pairings
+      },
       w
     );
-    const s1 = await db.from("ff_weekly_scores").upsert(
-      scores.map((s) => ({ season_id: seasonId, week_index: w, user_id: s.userId, score: s.score, goals: s.goals, computed_at: (/* @__PURE__ */ new Date()).toISOString() }))
+    const computedAt = (/* @__PURE__ */ new Date()).toISOString();
+    must(
+      await db.from("ff_weekly_scores").upsert(scores.map((s) => ({ season_id: seasonId, week_index: w, user_id: s.userId, score: s.score, goals: s.goals, computed_at: computedAt })))
     );
-    if (s1.error) return json({ error: s1.error.message, scored }, 500);
-    const s2 = await db.from("ff_game_results").upsert(
-      results.map((r) => ({
-        season_id: seasonId,
-        week_index: w,
-        user_id: r.userId,
-        opponent: r.opponent,
-        outcome: r.outcome,
-        points_for: r.pointsFor,
-        points_against: r.pointsAgainst
-      }))
+    must(
+      await db.from("ff_game_results").upsert(
+        results.map((r) => ({
+          season_id: seasonId,
+          week_index: w,
+          user_id: r.userId,
+          opponent: r.opponent,
+          outcome: r.outcome,
+          points_for: r.pointsFor,
+          points_against: r.pointsAgainst
+        }))
+      )
     );
-    if (s2.error) return json({ error: s2.error.message, scored }, 500);
-    const s3 = await db.from("ff_seasons").update({ last_scored_week: w }).eq("id", seasonId).eq("last_scored_week", w - 1);
-    if (s3.error) return json({ error: s3.error.message, scored }, 500);
+    const advanced = must(
+      await db.from("ff_seasons").update({ last_scored_week: w }).eq("id", seasonId).eq("last_scored_week", w - 1).select("id")
+    );
+    if (!advanced.length) break;
+    last = w;
+    for (const s of scores) addScore(w, s.userId, s.score);
+    if (!playoff) regularResults.push(...results);
     scored.push(w);
+    await sync();
   }
-  return json({ scored, last_scored_week: due[due.length - 1] });
-});
+  return { scored, last_scored_week: last, status };
+}

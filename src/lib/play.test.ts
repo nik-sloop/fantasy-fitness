@@ -55,3 +55,18 @@ describe('log input', () => {
     expect(parseLogValue(inp, '1:02:03')).toBe(3723);
   });
 });
+
+describe('playoff weeks', () => {
+  // 8 regular weeks from Oct 19 end Dec 13; 4-team playoffs add Dec 14–27.
+  const po = { start_date: '2026-10-19', n_weeks: 8, playoff_size: 4, status: 'playoffs', last_scored_week: 7 } as Season;
+  it('keeps logging open through the playoffs', () => {
+    expect(openDays(po, LA, new Date('2026-12-16T18:00:00Z'))).toEqual(['2026-12-16', '2026-12-15', '2026-12-14']);
+    expect(openDays({ ...po, playoff_size: 0 }, LA, new Date('2026-12-16T18:00:00Z'))).toEqual([]);
+    expect(openDays({ ...po, status: 'complete' }, LA, new Date('2026-12-16T18:00:00Z'))).toEqual([]);
+  });
+  it('scores playoff weeks until the final', () => {
+    expect(scoringDue(po, LA, new Date('2026-12-21T20:00:00Z'))).toBe(true);
+    expect(scoringDue({ ...po, last_scored_week: 9 }, LA, new Date('2027-01-30T00:00:00Z'))).toBe(false);
+    expect(scoringDue({ ...po, last_scored_week: 8 }, LA, new Date('2026-12-28T20:00:00Z'))).toBe(true);
+  });
+});
