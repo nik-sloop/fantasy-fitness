@@ -52,3 +52,41 @@ export function weekIndexFor(startMonday: string, date: string): number {
   const d = daysBetween(startMonday, date);
   return d < 0 ? -1 : Math.floor(d / 7);
 }
+
+// ── Time zones & week locks ──────────────────────────────────────────────────
+
+/** Logs for a week can be added or fixed until this hour on the following Monday. */
+export const LOCK_HOUR = 12;
+
+/** Milliseconds the timezone is ahead of UTC at a given instant. */
+function tzOffsetMs(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(at);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const asUTC = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUTC - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The instant a wall-clock time happens in a timezone ('2027-01-11', 12:00, 'America/Los_Angeles'). */
+export function zonedTime(date: string, hour: number, minute: number, timeZone: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour, minute);
+  const off1 = tzOffsetMs(timeZone, new Date(guess));
+  let t = guess - off1;
+  const off2 = tzOffsetMs(timeZone, new Date(t));
+  if (off2 !== off1) t = guess - off2; // crossed a DST change
+  return new Date(t);
+}
+
+/** When week `weekIndex` locks: Monday noon (league time) after the week ends. */
+export function weekLockTime(startMonday: string, weekIndex: number, timeZone: string): Date {
+  return zonedTime(addDays(startMonday, (weekIndex + 1) * 7), LOCK_HOUR, 0, timeZone);
+}
