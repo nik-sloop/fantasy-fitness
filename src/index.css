@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: ui-rounded, -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'Segoe UI', Roboto, sans-serif;
+  --color-ink-950: #0b1220;
+  --color-ink-900: #111a2c;
+  --color-ink-500: #5d6b85;
+  --color-ink-400: #7d8aa3;
+  --color-ink-300: #a7b1c4;
+  --color-ink-200: #cdd4e0;
+}
+
+html,
+body {
+  background: var(--color-ink-950);
+  color: white;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+input,
+button {
+  font: inherit;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
