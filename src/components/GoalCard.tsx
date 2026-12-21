@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { getTemplate, weeklyTargets } from '../core';
+import { getTemplate, maxGoalScore, TIER_LABEL, TIER_ORDER, weeklyTargets } from '../core';
 import { describeGoal, formatValue } from '../lib/format';
 import { goalSpec } from '../lib/season';
 import type { GoalView, LeagueData } from '../lib/useLeague';
-import { StatusChip, TierBadge, WeeklyBars } from './GoalForm';
+import { StatusChip, TierBadge, WeeklyBars, type TierMark } from './GoalForm';
 import { Card } from './ui';
 
 /** A drafted goal: summary, tier, approval state, and who said what. */
@@ -42,7 +42,7 @@ export function GoalCard({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <TierBadge tier={goal.difficulty.tier} multiplier={goal.difficulty.multiplier} overridden={goal.difficulty.overridden} />
+        <TierBadge tier={goal.difficulty.tier} multiplier={goal.difficulty.multiplier} mark={tierMark(goal)} showMax />
         {data.season?.status === 'draft' && <StatusChip state={goal.approval.state} />}
         {data.season?.status === 'draft' && goal.approval.state !== 'approved' && (
           <span className="text-xs text-ink-400">
@@ -67,7 +67,15 @@ export function GoalCard({
 
       {showReviews && (approvers.length > 0 || challenges.length > 0) && (
         <div className="space-y-1.5 text-sm border-t border-white/5 pt-3">
-          {approvers.length > 0 && <p className="text-ink-300">👍 {approvers.map((r) => name(r.reviewer_id)).join(', ')}</p>}
+          {approvers.length > 0 && (
+            <p className="text-ink-300">
+              👍{' '}
+              {approvers
+                .map((r) => name(r.reviewer_id) + (r.tier_vote && r.tier_vote !== goal.difficulty.naturalTier ? ` (${TIER_LABEL[r.tier_vote]})` : ''))
+                .join(', ')}
+            </p>
+          )}
+          {tierNote(goal) && <p className="text-xs text-ink-400">{tierNote(goal)}</p>}
           {challenges.map((r) => (
             <div key={r.reviewer_id} className={r.dismissed ? 'opacity-50' : ''}>
               <p>
@@ -84,4 +92,21 @@ export function GoalCard({
       {children}
     </Card>
   );
+}
+
+export function tierMark(goal: GoalView): TierMark | undefined {
+  const d = goal.difficulty;
+  if (d.source === 'voted') return 'voted';
+  if (d.source === 'commissioner' && d.tier !== d.naturalTier)
+    return TIER_ORDER.indexOf(d.tier) > TIER_ORDER.indexOf(d.naturalTier) ? 'raised' : 'lowered';
+  return undefined;
+}
+
+/** One line on why a goal is at its tier, when it isn't simply the calculated one. */
+export function tierNote(goal: GoalView): string | null {
+  const d = goal.difficulty;
+  const calc = `calculated ${TIER_LABEL[d.naturalTier]}`;
+  if (d.source === 'commissioner' && d.tier !== d.naturalTier) return `Tier set to ${TIER_LABEL[d.tier]} by the commissioner (${calc}).`;
+  if (d.source === 'voted') return `League voted ${TIER_LABEL[d.tier]} (${calc}) · max ${maxGoalScore(d.tier)} pts/week.`;
+  return null;
 }

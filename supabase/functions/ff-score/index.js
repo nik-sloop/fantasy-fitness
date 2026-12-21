@@ -450,12 +450,34 @@ function weekLockTime(startMonday, weekIndex, timeZone) {
 
 // src/core/draft.ts
 var TIER_ORDER = ["maintain", "push", "stretch", "beast"];
-function effectiveDifficulty(spec, nWeeks, tierOverride) {
+function tierCap(spec) {
+  return getTemplate(spec.templateId).type === "outcome" ? "stretch" : "beast";
+}
+function votedTier(natural, votes, cap = "beast") {
+  if (!votes.length) return null;
+  const max = TIER_ORDER.indexOf(cap);
+  const nat = Math.min(TIER_ORDER.indexOf(natural), max);
+  const xs = votes.map((v) => Math.min(v ? TIER_ORDER.indexOf(v) : nat, max)).sort((a, b) => a - b);
+  const mid = Math.floor(xs.length / 2);
+  if (xs.length % 2) return TIER_ORDER[xs[mid]];
+  const [lo, hi] = [xs[mid - 1], xs[mid]];
+  return TIER_ORDER[Math.abs(hi - nat) < Math.abs(lo - nat) ? hi : lo];
+}
+function effectiveDifficulty(spec, nWeeks, tierOverride, tierVotes = []) {
   const d = difficulty(spec, nWeeks);
-  if (!tierOverride || TIER_ORDER.indexOf(tierOverride) >= TIER_ORDER.indexOf(d.tier)) {
-    return { ...d, overridden: false, naturalTier: d.tier };
-  }
-  return { ...d, tier: tierOverride, multiplier: TIER_MULTIPLIER[tierOverride], overridden: true, naturalTier: d.tier };
+  const cap = tierCap(spec);
+  const clamp = (t) => TIER_ORDER[Math.min(TIER_ORDER.indexOf(t), TIER_ORDER.indexOf(cap))];
+  const voted = votedTier(d.tier, tierVotes, cap);
+  const [tier, source] = tierOverride ? [clamp(tierOverride), "commissioner"] : voted && voted !== d.tier ? [voted, "voted"] : [d.tier, "calculated"];
+  return {
+    ...d,
+    tier,
+    multiplier: TIER_MULTIPLIER[tier],
+    overridden: source === "commissioner" && tier !== d.tier,
+    naturalTier: d.tier,
+    source,
+    votedTier: voted
+  };
 }
 
 // src/core/week.ts
@@ -478,7 +500,7 @@ function scoreSeasonWeek(input, weekIndex) {
       const weekly = byGoal.get(g.id) ?? [];
       const weekTarget = weeklyTargets(g.spec, input.nWeeks, t)[Math.min(weekIndex, input.nWeeks - 1)];
       const reference = t.type === "outcome" ? outcomeReference(weekly, weekIndex, g.spec.baseline) : void 0;
-      const multiplier = effectiveDifficulty(g.spec, input.nWeeks, g.tierOverride).multiplier;
+      const multiplier = effectiveDifficulty(g.spec, input.nWeeks, g.tierOverride, g.tierVotes).multiplier;
       const r = scoreGoalWeek({ spec: g.spec, weekTarget, logs: weekly[weekIndex] ?? [], reference }, input.nWeeks, multiplier);
       return { ...r, goalId: g.id, weekTarget };
     });
@@ -592,7 +614,7 @@ async function score(db, seasonId) {
   const total = totalWeeks(nWeeks, season.playoff_size);
   const [members, goals, logs, matchups, irRows, scoreRows, resultRows] = await Promise.all([
     db.from("ff_league_members").select("user_id").eq("league_id", season.league_id),
-    db.from("ff_goals").select("id, user_id, template_id, baseline, target, plan, threshold, tier_override").eq("season_id", seasonId),
+    db.from("ff_goals").select("id, user_id, template_id, baseline, target, plan, threshold, tier_override, reviews:ff_goal_reviews(verdict, tier_vote)").eq("season_id", seasonId),
     db.from("ff_logs").select("goal_id, logged_for, value").eq("season_id", seasonId).eq("voided", false),
     db.from("ff_matchups").select("week_index, home_id, away_id").eq("season_id", seasonId).eq("is_playoff", false),
     db.from("ff_ir_weeks").select("user_id, week_index").eq("season_id", seasonId),
@@ -604,6 +626,7 @@ async function score(db, seasonId) {
     id: g.id,
     userId: g.user_id,
     tierOverride: g.tier_override,
+    tierVotes: (g.reviews ?? []).filter((r) => r.verdict === "approve").map((r) => r.tier_vote ?? null),
     spec: {
       templateId: g.template_id,
       baseline: Number(g.baseline),

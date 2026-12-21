@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvalsNeeded, approvalStatus, effectiveDifficulty, lowerTiers, memberDraftStatus, type ReviewLike } from './index';
+import { approvalsNeeded, approvalStatus, allowedTiers, effectiveDifficulty, maxGoalScore, memberDraftStatus, votedTier, type ReviewLike } from './index';
 
 const approve: ReviewLike = { verdict: 'approve', dismissed: false };
 const challenge: ReviewLike = { verdict: 'challenge', dismissed: false };
@@ -29,17 +29,46 @@ describe('approval', () => {
   });
 });
 
-describe('tier override', () => {
+describe('tiers', () => {
   const beast = { templateId: 'workouts_any', baseline: 2, target: 4 };
-  it('can lower but never raise a tier', () => {
-    expect(effectiveDifficulty(beast, 10, 'push')).toMatchObject({ tier: 'push', multiplier: 1.15, overridden: true });
-    const push = { templateId: 'workouts_any', baseline: 4, target: 5 };
-    expect(effectiveDifficulty(push, 10, 'stretch')).toMatchObject({ tier: 'push', overridden: false });
-    expect(effectiveDifficulty(beast, 10, null)).toMatchObject({ tier: 'beast', overridden: false });
+  const push = { templateId: 'workouts_any', baseline: 4, target: 5 };
+  const weight = { templateId: 'lose_weight', baseline: 200, target: 196 };
+
+  it('shows harder tiers have a higher max', () => {
+    expect((['maintain', 'push', 'stretch', 'beast'] as const).map(maxGoalScore)).toEqual([120, 138, 156, 180]);
   });
-  it('lists lower tiers', () => {
-    expect(lowerTiers('stretch')).toEqual(['maintain', 'push']);
-    expect(lowerTiers('maintain')).toEqual([]);
+
+  it('caps body-measurement goals at stretch', () => {
+    expect(allowedTiers(push)).toEqual(['maintain', 'push', 'stretch', 'beast']);
+    expect(allowedTiers(weight)).toEqual(['maintain', 'push', 'stretch']);
+  });
+
+  it('takes the median vote; no vote means the calculated tier', () => {
+    expect(votedTier('push', [])).toBeNull();
+    expect(votedTier('push', [null, null, 'beast'])).toBe('push');
+    expect(votedTier('push', ['stretch', 'beast', null])).toBe('stretch');
+    expect(votedTier('push', ['maintain', 'maintain', null])).toBe('maintain');
+    expect(votedTier('push', ['beast', 'beast'], 'stretch')).toBe('stretch');
+  });
+
+  it('breaks even splits toward the calculated tier', () => {
+    expect(votedTier('push', ['stretch', null])).toBe('push');
+    expect(votedTier('push', ['stretch', 'beast'])).toBe('stretch');
+    expect(votedTier('beast', ['maintain', 'push'])).toBe('push');
+    expect(votedTier('stretch', ['push', 'beast'])).toBe('push'); // equally near: lower
+  });
+
+  it('scores at the voted tier unless the commissioner set one', () => {
+    expect(effectiveDifficulty(push, 10, null, ['beast', 'beast', null])).toMatchObject({ tier: 'beast', multiplier: 1.5, source: 'voted' });
+    expect(effectiveDifficulty(push, 10, null, [null])).toMatchObject({ tier: 'push', source: 'calculated' });
+    expect(effectiveDifficulty(push, 10, 'maintain', ['beast'])).toMatchObject({ tier: 'maintain', source: 'commissioner', overridden: true });
+    expect(effectiveDifficulty(beast, 10, null)).toMatchObject({ tier: 'beast', source: 'calculated', overridden: false });
+    expect(effectiveDifficulty(push, 10, 'beast')).toMatchObject({ tier: 'beast', multiplier: 1.5 });
+  });
+
+  it('never lets votes or the commissioner push a body-measurement goal past stretch', () => {
+    expect(effectiveDifficulty(weight, 10, 'beast').tier).toBe('stretch');
+    expect(effectiveDifficulty(weight, 10, null, ['beast', 'beast']).tier).not.toBe('beast');
   });
 });
 

@@ -14,6 +14,8 @@ export interface SeasonGoal {
   userId: string;
   spec: GoalSpec;
   tierOverride?: Tier | null;
+  /** Approvers' tier votes from the draft (null = agreed with the calculated tier). */
+  tierVotes?: (Tier | null)[];
 }
 
 export interface SeasonLog {
@@ -71,7 +73,7 @@ export function scoreSeasonWeek(input: WeekInput, weekIndex: number): MemberWeek
           const weekly = byGoal.get(g.id) ?? [];
           const weekTarget = weeklyTargets(g.spec, input.nWeeks, t)[Math.min(weekIndex, input.nWeeks - 1)];
           const reference = t.type === 'outcome' ? outcomeReference(weekly, weekIndex, g.spec.baseline) : undefined;
-          const multiplier = effectiveDifficulty(g.spec, input.nWeeks, g.tierOverride).multiplier;
+          const multiplier = effectiveDifficulty(g.spec, input.nWeeks, g.tierOverride, g.tierVotes).multiplier;
           const r = scoreGoalWeek({ spec: g.spec, weekTarget, logs: weekly[weekIndex] ?? [], reference }, input.nWeeks, multiplier);
           return { ...r, goalId: g.id, weekTarget };
         });

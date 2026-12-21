@@ -37,7 +37,7 @@ Setup ──► Goal Draft ──► Regular Season ──► Playoffs ──►
    templates, enters a baseline and a target, and submits them. The league
    reviews them (§5). The season can't start until every member's goals are
    approved.
-3. **Regular season:** 8–12 weeks (default 10). One matchup per week.
+3. **Regular season:** 4–12 weeks (default 10). With playoffs the shortest season is 6 weeks: 4 regular + 2 playoff. One matchup per week.
 4. **Playoffs:** Top 4 by record (configurable: 0, 4 or 6), single elimination
    over 2 weeks (3 for 6 teams: seeds 1–2 get a bye, then the bracket re-seeds).
    No median game; the better seed is home and wins a tie. Non-playoff members keep logging and scoring for a
@@ -50,7 +50,7 @@ Setup ──► Goal Draft ──► Regular Season ──► Playoffs ──►
   **Monday 12:00**. Then the week **locks** and becomes final.
 
 ### League settings (commissioner)
-- Season length (8–12 weeks), playoff size (0/4/6)
+- Season length (4–12 regular-season weeks), playoff size (0/4/6)
 - **Vs. median game** (default ON): Each week you also play the league median, so
   there are 2 results per week. This reduces schedule luck. With an odd member
   count, the person without an opponent just plays the median.
@@ -293,12 +293,15 @@ stretch = (target − baseline) / max(baseline, template.stretch_floor)
 `stretch_floor` stops a baseline of 0 from producing infinite stretch (e.g. floor
 of 2 for "workouts/week").
 
-| Tier | Stretch | Multiplier |
-|---|---|---|
-| Maintain | < 10% | 1.00× |
-| Push | 10–35% | 1.15× |
-| Stretch | 35–75% | 1.30× |
-| Beast | ≥ 75% | 1.50× |
+| Tier | Stretch | Multiplier | Max pts/week (120% × mult) |
+|---|---|---|---|
+| Maintain | < 10% | 1.00× | 120 |
+| Push | 10–35% | 1.15× | 138 |
+| Stretch | 35–75% | 1.30× | 156 |
+| Beast | ≥ 75% | 1.50× | 180 |
+
+The app shows this ladder on the goal form, the review screen and each goal
+card, so it's clear that harder goals can earn more.
 
 **Outcome goals use rate-based tiers, capped at 1.30×**, so choosing the fastest
 allowed weight loss is never the optimal strategy:
@@ -310,12 +313,18 @@ allowed weight loss is never the optimal strategy:
 | 0.51–1.0 lb/wk | 1.30× |
 
 Reviewers can see the tier. Part of approval is judging whether the **baseline is
-honest**, since the multiplier depends on it. The commissioner can lower a
-goal's tier during review (never raise it).
+honest**, since the multiplier depends on it.
+
+**Tier voting.** Each approval carries a tier vote (it defaults to the calculated
+tier). The goal plays at the **median vote**; with an even number of votes, the
+middle tier nearer the calculated one wins (the lower if equally near). Until
+someone approves, the calculated tier applies. Body-measurement goals stay capped
+at Stretch. The commissioner can set any allowed tier, up or down, which beats
+the vote. Editing a goal clears its reviews, votes and override.
 
 Tiers and weekly targets are **always computed from the goal's baseline/target
-by the TypeScript core**, never stored, so they can't drift. Only the
-commissioner's `tier_override` is stored.
+by the TypeScript core**, never stored, so they can't drift. Only the votes
+(`ff_goal_reviews.tier_vote`) and the commissioner's `tier_override` are stored.
 
 ### 5.3 Logging integrity (honor system plus visibility)
 - All logs are visible to the league (e.g. "Alex logged 5.2 mi run").

@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { GoalCard } from '../components/GoalCard';
 import { LeagueLoader } from '../components/LeagueLoader';
 import { Avatar, Button, Card, ErrorText, Screen } from '../components/ui';
-import { lowerTiers, TIER_LABEL, type Tier } from '../core';
+import { allowedTiers, maxGoalScore, TIER_LABEL, TIER_ORDER, type Tier } from '../core';
+import { TierLadder } from '../components/GoalForm';
+import { goalSpec } from '../lib/season';
 import { clearReview, commishApprove, commishSetTier, dismissChallenge, setReview } from '../lib/season';
+import { tierVotes } from '../lib/useLeague';
 import { errorMessage } from '../lib/supabase';
 import type { GoalView, LeagueData } from '../lib/useLeague';
 
@@ -48,7 +51,8 @@ function ReviewView({ data, reload }: { data: LeagueData; reload: () => Promise<
         <Card>
           <p className="font-bold">{waiting > 0 ? `${waiting} goal${waiting === 1 ? '' : 's'} waiting for you` : 'You’re caught up 👌'}</p>
           <p className="text-sm text-ink-400 mt-1">
-            👍 if a goal is a real stretch for that person. 🚩 Challenge it if the baseline looks off or the goal looks too easy. Say why so they can revise it.
+            👍 Approve a goal and vote on its tier: harder tiers are worth more (Maintain max 120 pts/week up to Beast max 180). The goal plays at the
+            middle vote. 🚩 Challenge it if the baseline looks off. Say why so they can revise it.
           </p>
         </Card>
         <ErrorText>{error}</ErrorText>
@@ -95,25 +99,47 @@ function ReviewView({ data, reload }: { data: LeagueData; reload: () => Promise<
 }
 
 function MyVerdict({ goal, me, act }: { goal: GoalView; me: string; act: (fn: () => Promise<unknown>) => Promise<void> }) {
-  const [challenging, setChallenging] = useState(false);
+  const [mode, setMode] = useState<'idle' | 'approving' | 'challenging'>('idle');
   const [comment, setComment] = useState('');
+  const natural = goal.difficulty.naturalTier;
+  const [vote, setVote] = useState<Tier>(goal.myReview?.tier_vote ?? natural);
   const mine = goal.myReview;
+  const allowed = allowedTiers(goalSpec(goal));
 
-  if (mine && !challenging) {
+  if (mode === 'approving') {
+    const counts: Partial<Record<Tier, number>> = {};
+    for (const v of tierVotes(goal)) counts[v ?? natural] = (counts[v ?? natural] ?? 0) + 1;
+    if (mine?.verdict === 'approve') counts[mine.tier_vote ?? natural]! -= 1;
     return (
-      <div className="flex items-center gap-2 text-sm border-t border-white/5 pt-3">
-        <span className="flex-1 text-ink-300">
-          {mine.verdict === 'approve' ? 'You approved this.' : 'You challenged this.'}
-          {mine.dismissed && ' (Dismissed)'}
-        </span>
-        <button className="text-xs font-semibold text-ink-300 px-2 py-1" onClick={() => void act(() => clearReview(goal.id, me))}>
-          Undo
-        </button>
+      <div className="space-y-3 border-t border-white/5 pt-3">
+        <p className="text-sm font-semibold">What tier does this goal deserve?</p>
+        <TierLadder current={vote} allowed={allowed} onPick={setVote} marker={{ [natural]: 'calc' }} counts={counts} />
+        <p className="text-xs text-ink-400">
+          {vote === natural
+            ? `Agree with the calculated tier: up to ${maxGoalScore(vote)} points a week.`
+            : `You think it’s ${TIER_ORDER_WORD(vote, natural)} than calculated: ${TIER_LABEL[vote]}, up to ${maxGoalScore(vote)} points a week.`}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="ghost" className="h-10 text-sm" onClick={() => setMode('idle')}>
+            Cancel
+          </Button>
+          <Button
+            className="flex-1 h-10 text-sm"
+            onClick={() =>
+              void act(async () => {
+                await setReview(goal.id, me, 'approve', null, !!mine, vote === natural ? null : vote);
+                setMode('idle');
+              })
+            }
+          >
+            👍 Approve as {TIER_LABEL[vote]}
+          </Button>
+        </div>
       </div>
     );
   }
 
-  if (challenging) {
+  if (mode === 'challenging') {
     return (
       <div className="space-y-2 border-t border-white/5 pt-3">
         <textarea
@@ -126,7 +152,7 @@ function MyVerdict({ goal, me, act }: { goal: GoalView; me: string; act: (fn: ()
           className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-base placeholder:text-ink-500 focus:outline-none focus:border-lime-300/60"
         />
         <div className="flex gap-2">
-          <Button variant="ghost" className="h-10 text-sm" onClick={() => setChallenging(false)}>
+          <Button variant="ghost" className="h-10 text-sm" onClick={() => setMode('idle')}>
             Cancel
           </Button>
           <Button
@@ -136,7 +162,7 @@ function MyVerdict({ goal, me, act }: { goal: GoalView; me: string; act: (fn: ()
             onClick={() =>
               void act(async () => {
                 await setReview(goal.id, me, 'challenge', comment.trim(), !!mine);
-                setChallenging(false);
+                setMode('idle');
               })
             }
           >
@@ -147,21 +173,54 @@ function MyVerdict({ goal, me, act }: { goal: GoalView; me: string; act: (fn: ()
     );
   }
 
+  if (mine) {
+    return (
+      <div className="flex items-center gap-2 text-sm border-t border-white/5 pt-3">
+        <span className="flex-1 text-ink-300">
+          {mine.verdict === 'approve' ? `You approved this as ${TIER_LABEL[mine.tier_vote ?? natural]}.` : 'You challenged this.'}
+          {mine.dismissed && ' (Dismissed)'}
+        </span>
+        {mine.verdict === 'approve' && (
+          <button
+            className="text-xs font-semibold text-ink-300 px-2 py-1"
+            onClick={() => {
+              setVote(mine.tier_vote ?? natural);
+              setMode('approving');
+            }}
+          >
+            Change tier
+          </button>
+        )}
+        <button className="text-xs font-semibold text-ink-300 px-2 py-1" onClick={() => void act(() => clearReview(goal.id, me))}>
+          Undo
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex gap-2 border-t border-white/5 pt-3">
-      <Button className="flex-1 h-10 text-sm" onClick={() => void act(() => setReview(goal.id, me, 'approve', null, false))}>
+      <Button
+        className="flex-1 h-10 text-sm"
+        onClick={() => {
+          setVote(natural);
+          setMode('approving');
+        }}
+      >
         👍 Approve
       </Button>
-      <Button variant="secondary" className="flex-1 h-10 text-sm" onClick={() => setChallenging(true)}>
+      <Button variant="secondary" className="flex-1 h-10 text-sm" onClick={() => setMode('challenging')}>
         🚩 Challenge
       </Button>
     </div>
   );
 }
 
+const TIER_ORDER_WORD = (vote: Tier, natural: Tier) => (TIER_ORDER.indexOf(vote) > TIER_ORDER.indexOf(natural) ? 'harder' : 'easier');
+
 function CommishTools({ goal, act }: { goal: GoalView; act: (fn: () => Promise<unknown>) => Promise<void> }) {
   const natural = goal.difficulty.naturalTier;
-  const options = lowerTiers(natural);
+  const options = allowedTiers(goalSpec(goal)).filter((t) => t !== natural);
 
   return (
     <div className="space-y-2 border-t border-dashed border-lime-300/20 pt-3">
@@ -175,13 +234,14 @@ function CommishTools({ goal, act }: { goal: GoalView; act: (fn: () => Promise<u
             Tier
             <select
               className="h-9 rounded-lg bg-white/10 px-2 text-sm text-white"
-              value={goal.difficulty.overridden ? goal.difficulty.tier : ''}
+              value={goal.difficulty.source === 'commissioner' ? (goal.tier_override ?? '') : ''}
               onChange={(e) => void act(() => commishSetTier(goal.id, (e.target.value || null) as Tier | null))}
             >
-              <option value="">{TIER_LABEL[natural]} (calculated)</option>
-              {options.map((t) => (
+              <option value="">{goal.difficulty.votedTier && goal.difficulty.votedTier !== natural ? `League vote (${TIER_LABEL[goal.difficulty.votedTier]})` : `${TIER_LABEL[natural]} (calculated)`}</option>
+              {[natural, ...options].map((t) => (
                 <option key={t} value={t}>
-                  Lower to {TIER_LABEL[t]}
+                  Set {TIER_LABEL[t]} · max {maxGoalScore(t)}
+                  {t === natural ? ' (calculated)' : ''}
                 </option>
               ))}
             </select>
