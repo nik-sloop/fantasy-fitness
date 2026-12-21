@@ -237,7 +237,7 @@ function CommishTools({ goal, act }: { goal: GoalView; act: (fn: () => Promise<u
               value={goal.difficulty.source === 'commissioner' ? (goal.tier_override ?? '') : ''}
               onChange={(e) => void act(() => commishSetTier(goal.id, (e.target.value || null) as Tier | null))}
             >
-              <option value="">{goal.difficulty.votedTier ? `League vote (${TIER_LABEL[goal.difficulty.votedTier]})` : `${TIER_LABEL[natural]} (calculated)`}</option>
+              <option value="">{goal.difficulty.votedTier && goal.difficulty.votedTier !== natural ? `League vote (${TIER_LABEL[goal.difficulty.votedTier]})` : `${TIER_LABEL[natural]} (calculated)`}</option>
               {[natural, ...options].map((t) => (
                 <option key={t} value={t}>
                   Set {TIER_LABEL[t]} · max {maxGoalScore(t)}

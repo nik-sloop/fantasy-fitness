@@ -305,7 +305,7 @@ export function GoalForm({ template: t, nWeeks, initial, onWeeksChange, extraErr
           <p className="font-bold mb-3">Weekly targets</p>
           <WeeklyBars weeks={weeks} max={maxWeek} label={weekLabel} />
           <p className="text-xs text-ink-400 mt-3">
-            Score each week = % of target hit (0 under 25%, max 120%) × {diff?.multiplier.toFixed(2)}.
+            Score each week = % of target hit (0 under 25%, max 120%) × {diff?.multiplier.toFixed(2)}{diff && ` = up to ${maxGoalScore(diff.tier)} points`}.
           </p>
         </Card>
       )}
