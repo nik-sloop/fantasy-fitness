@@ -3,7 +3,11 @@ import {
   MAX_SEASON_WEEKS,
   MIN_SEASON_WEEKS,
   TIER_LABEL,
+  TIER_MULTIPLIER,
+  TIER_ORDER,
+  allowedTiers,
   defaultPlan,
+  maxGoalScore,
   difficulty,
   validateGoal,
   weeklyTargets,
@@ -23,13 +27,75 @@ const TIER_STYLE: Record<Tier, string> = {
   beast: 'bg-orange-400/15 text-orange-300',
 };
 
-export function TierBadge({ tier, multiplier, overridden }: { tier: Tier; multiplier?: number; overridden?: boolean }) {
+export type TierMark = 'voted' | 'raised' | 'lowered';
+const MARK: Record<TierMark, [string, string]> = {
+  voted: ['🗳', 'Set by league vote'],
+  raised: ['↑', 'Raised by the commissioner'],
+  lowered: ['↓', 'Lowered by the commissioner'],
+};
+
+export function TierBadge({ tier, multiplier, mark, showMax }: { tier: Tier; multiplier?: number; mark?: TierMark; showMax?: boolean }) {
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-black ${TIER_STYLE[tier]}`}>
       {TIER_LABEL[tier]}
       {multiplier !== undefined && <span className="font-semibold opacity-80">{multiplier.toFixed(2)}×</span>}
-      {overridden && <span title="Lowered by the commissioner">↓</span>}
+      {showMax && <span className="font-semibold opacity-80">· max {maxGoalScore(tier)}</span>}
+      {mark && <span title={MARK[mark][1]}>{MARK[mark][0]}</span>}
     </span>
+  );
+}
+
+/**
+ * The four tiers side by side with their multiplier and max weekly points, so
+ * it's obvious harder goals can earn more. With `onPick` it's a tier picker.
+ */
+export function TierLadder({
+  current,
+  marker,
+  allowed = TIER_ORDER,
+  onPick,
+  counts,
+}: {
+  /** Highlighted tier. */
+  current?: Tier;
+  /** Small caption under a tier, e.g. "calc". */
+  marker?: Partial<Record<Tier, string>>;
+  allowed?: Tier[];
+  onPick?: (t: Tier) => void;
+  /** Vote counts per tier. */
+  counts?: Partial<Record<Tier, number>>;
+}) {
+  return (
+    <div className="grid grid-cols-4 gap-1.5">
+      {TIER_ORDER.map((t) => {
+        const ok = allowed.includes(t);
+        const on = t === current;
+        const cls = `rounded-xl px-1 py-2 text-center border transition ${
+          on ? `${TIER_STYLE[t]} border-current` : 'border-white/5 bg-white/[0.03] text-ink-300'
+        } ${ok ? '' : 'opacity-30'}`;
+        const body = (
+          <>
+            <p className="text-[11px] font-black uppercase tracking-wide">{TIER_LABEL[t]}</p>
+            <p className="text-lg font-black leading-tight">{maxGoalScore(t)}</p>
+            <p className="text-[10px] opacity-80">max pts · {TIER_MULTIPLIER[t].toFixed(2)}×</p>
+            {(marker?.[t] || counts?.[t]) && (
+              <p className="text-[10px] font-semibold mt-0.5">
+                {[marker?.[t], counts?.[t] ? `🗳 ${counts[t]}` : ''].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </>
+        );
+        return onPick ? (
+          <button key={t} type="button" disabled={!ok} className={cls} onClick={() => onPick(t)} aria-pressed={on}>
+            {body}
+          </button>
+        ) : (
+          <div key={t} className={cls}>
+            {body}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -211,16 +277,26 @@ export function GoalForm({ template: t, nWeeks, initial, onWeeksChange, extraErr
       ))}
 
       {diff && (
-        <Card className="flex items-center gap-4">
-          <TierBadge tier={diff.tier} />
-          <div className="flex-1">
-            <p className="font-bold">{diff.multiplier.toFixed(2)}× points</p>
-            <p className="text-xs text-ink-400">
-              {t.type === 'outcome'
-                ? `${Math.round(diff.stretch * 100)}% of the safe max rate`
-                : `${Math.round(diff.stretch * 100)}% stretch over your current level`}
-            </p>
+        <Card className="space-y-3">
+          <div className="flex items-center gap-4">
+            <TierBadge tier={diff.tier} />
+            <div className="flex-1">
+              <p className="font-bold">
+                {diff.multiplier.toFixed(2)}× points · up to {maxGoalScore(diff.tier)} a week
+              </p>
+              <p className="text-xs text-ink-400">
+                {t.type === 'outcome'
+                  ? `${Math.round(diff.stretch * 100)}% of the safe max rate`
+                  : `${Math.round(diff.stretch * 100)}% stretch over your current level`}
+              </p>
+            </div>
           </div>
+          <TierLadder current={diff.tier} allowed={allowedTiers(spec)} />
+          <p className="text-xs text-ink-400">
+            Harder goals can score more: a Beast goal is worth up to {maxGoalScore('beast')} points a week, a Maintain goal {maxGoalScore('maintain')}.
+            {t.type === 'outcome' && ' Body-measurement goals top out at Stretch.'}
+            {' '}The league can vote a goal up or down a tier during the draft.
+          </p>
         </Card>
       )}
 

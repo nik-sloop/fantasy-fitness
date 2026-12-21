@@ -40,7 +40,10 @@ export function GoalProgress({
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-baseline justify-between gap-2">
           <p className={`font-semibold truncate ${compact ? 'text-sm' : ''}`}>{t.name}</p>
-          <p className="text-sm font-bold tabular-nums shrink-0">{fmtScore(g.score)}</p>
+          <p className="text-sm font-bold tabular-nums shrink-0">
+            {fmtScore(g.score)}
+            <span className="text-[11px] font-semibold text-ink-400"> / {Math.round(PCT_CAP * g.multiplier)}</span>
+          </p>
         </div>
         <PctBar pct={g.pct} rawPct={g.rawPct} />
         <p className="text-xs text-ink-400 flex justify-between gap-2">

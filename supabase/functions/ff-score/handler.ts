@@ -107,7 +107,7 @@ async function score(db: Db, seasonId: string) {
 
   const [members, goals, logs, matchups, irRows, scoreRows, resultRows] = await Promise.all([
     db.from('ff_league_members').select('user_id').eq('league_id', season.league_id),
-    db.from('ff_goals').select('id, user_id, template_id, baseline, target, plan, threshold, tier_override').eq('season_id', seasonId),
+    db.from('ff_goals').select('id, user_id, template_id, baseline, target, plan, threshold, tier_override, reviews:ff_goal_reviews(verdict, tier_vote)').eq('season_id', seasonId),
     db.from('ff_logs').select('goal_id, logged_for, value').eq('season_id', seasonId).eq('voided', false),
     db.from('ff_matchups').select('week_index, home_id, away_id').eq('season_id', seasonId).eq('is_playoff', false),
     db.from('ff_ir_weeks').select('user_id, week_index').eq('season_id', seasonId),
@@ -120,6 +120,7 @@ async function score(db: Db, seasonId: string) {
     id: g.id,
     userId: g.user_id,
     tierOverride: g.tier_override as Tier | null,
+    tierVotes: (g.reviews ?? []).filter((r: Db) => r.verdict === 'approve').map((r: Db) => (r.tier_vote ?? null) as Tier | null),
     spec: {
       templateId: g.template_id,
       baseline: Number(g.baseline),

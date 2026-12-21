@@ -30,6 +30,8 @@ export interface ReviewRow {
   verdict: Verdict;
   comment: string | null;
   dismissed: boolean;
+  /** Approver's tier vote; null = agrees with the calculated tier. */
+  tier_vote: Tier | null;
   updated_at: string;
 }
 
@@ -153,10 +155,18 @@ export async function deleteGoal(goalId: string): Promise<void> {
 // ── Reviews ──────────────────────────────────────────────────────────────────
 
 /** Insert or change my review (insert/update are separate: column grants differ). */
-export async function setReview(goalId: string, reviewerId: string, verdict: Verdict, comment: string | null, existing: boolean) {
+export async function setReview(
+  goalId: string,
+  reviewerId: string,
+  verdict: Verdict,
+  comment: string | null,
+  existing: boolean,
+  tierVote: Tier | null = null,
+) {
+  const tier_vote = verdict === 'approve' ? tierVote : null;
   const { error } = existing
-    ? await supabase.from('ff_goal_reviews').update({ verdict, comment }).eq('goal_id', goalId).eq('reviewer_id', reviewerId)
-    : await supabase.from('ff_goal_reviews').insert({ goal_id: goalId, reviewer_id: reviewerId, verdict, comment });
+    ? await supabase.from('ff_goal_reviews').update({ verdict, comment, tier_vote }).eq('goal_id', goalId).eq('reviewer_id', reviewerId)
+    : await supabase.from('ff_goal_reviews').insert({ goal_id: goalId, reviewer_id: reviewerId, verdict, comment, tier_vote });
   if (error) throw error;
 }
 

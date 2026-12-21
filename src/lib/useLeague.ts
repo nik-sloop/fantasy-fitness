@@ -165,7 +165,7 @@ export function useLeague(leagueId: string) {
           otherMembers: members.length - 1,
           deadlinePassed,
         }),
-        difficulty: effectiveDifficulty(goalSpec(g), nWeeks, g.tier_override),
+        difficulty: effectiveDifficulty(goalSpec(g), nWeeks, g.tier_override, tierVotes(g)),
         myReview: g.reviews.find((r) => r.reviewer_id === me),
       }));
 
@@ -186,7 +186,7 @@ export function useLeague(leagueId: string) {
     const today = localDate(league.timezone);
     const week = season ? weekIndexFor(season.start_date, today) : -1;
     const memberIds = members.map((m) => m.user_id);
-    const seasonGoalList: SeasonGoal[] = views.map((g) => ({ id: g.id, userId: g.user_id, spec: goalSpec(g), tierOverride: g.tier_override }));
+    const seasonGoalList: SeasonGoal[] = views.map((g) => ({ id: g.id, userId: g.user_id, spec: goalSpec(g), tierOverride: g.tier_override, tierVotes: tierVotes(g) }));
     const seasonLogList = logs.filter((l) => !l.voided).map((l) => ({ goalId: l.goal_id, date: l.logged_for, value: l.value }));
     const total = season ? totalWeeks(season.n_weeks, season.playoff_size) : 0;
     const irByWeek = new Map<number, Set<string>>();
@@ -266,4 +266,9 @@ export function useLeague(leagueId: string) {
   }, [raw, me]);
 
   return { data, notFound, error, reload };
+}
+
+/** Tier votes from this goal's approvals (null = agrees with the calculated tier). */
+export function tierVotes(g: Pick<GoalRow, 'reviews'>) {
+  return g.reviews.filter((r) => r.verdict === 'approve').map((r) => r.tier_vote ?? null);
 }
