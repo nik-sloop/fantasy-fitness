@@ -37,7 +37,7 @@ Setup ──► Goal Draft ──► Regular Season ──► Playoffs ──►
    templates, enters a baseline and a target, and submits them. The league
    reviews them (§5). The season can't start until every member's goals are
    approved.
-3. **Regular season:** 8–12 weeks (default 10). One matchup per week.
+3. **Regular season:** 4–12 weeks (default 10). With playoffs the shortest season is 6 weeks: 4 regular + 2 playoff. One matchup per week.
 4. **Playoffs:** Top 4 by record (configurable: 0, 4 or 6), single elimination
    over 2 weeks (3 for 6 teams: seeds 1–2 get a bye, then the bracket re-seeds).
    No median game; the better seed is home and wins a tie. Non-playoff members keep logging and scoring for a
@@ -50,7 +50,7 @@ Setup ──► Goal Draft ──► Regular Season ──► Playoffs ──►
   **Monday 12:00**. Then the week **locks** and becomes final.
 
 ### League settings (commissioner)
-- Season length (8–12 weeks), playoff size (0/4/6)
+- Season length (4–12 regular-season weeks), playoff size (0/4/6)
 - **Vs. median game** (default ON): Each week you also play the league median, so
   there are 2 results per week. This reduces schedule luck. With an odd member
   count, the person without an opponent just plays the median.

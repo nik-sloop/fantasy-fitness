@@ -1,7 +1,7 @@
 import { BEHAVIOR_TYPES, getTemplate } from './templates';
 import type { CumulativePlan, Difficulty, GoalSpec, GoalTemplate, Tier } from './types';
 
-export const MIN_SEASON_WEEKS = 8;
+export const MIN_SEASON_WEEKS = 4;
 export const MAX_SEASON_WEEKS = 12;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { LeagueLoader, Segmented } from '../components/LeagueLoader';
 import { Button, Card, ErrorText, Field, Screen } from '../components/ui';
-import { addDays, weekday } from '../core';
+import { addDays, MAX_SEASON_WEEKS, MIN_SEASON_WEEKS, playoffRounds, totalWeeks, weekday } from '../core';
 import { defaultDeadline, defaultSeasonStart, formatDay, fromLocalInput, toLocalInput } from '../lib/dates';
 import { cancelSeason, createSeason, updateSeason, type SeasonSettings } from '../lib/season';
 import { errorMessage } from '../lib/supabase';
@@ -95,9 +95,18 @@ function SetupForm({ data }: { data: LeagueData }) {
               setStart(e.target.value);
               if (!editing) setDeadline(defaultDeadline(e.target.value));
             }}
-            hint={isMonday ? `${formatDay(start)} → ${formatDay(addDays(start, weeks * 7 - 1))}, then playoffs` : undefined}
+            hint={
+              isMonday
+                ? `${formatDay(start)} → ${formatDay(addDays(start, totalWeeks(weeks, playoffs) * 7 - 1))}${playoffs ? ' (playoffs included)' : ''}`
+                : undefined
+            }
           />
-          <Segmented label="Regular-season weeks" value={weeks} options={[8, 9, 10, 11, 12]} onChange={setWeeks} />
+          <Segmented
+            label="Regular-season weeks"
+            value={weeks}
+            options={Array.from({ length: MAX_SEASON_WEEKS - MIN_SEASON_WEEKS + 1 }, (_, i) => MIN_SEASON_WEEKS + i)}
+            onChange={setWeeks}
+          />
           <Segmented
             label="Playoff teams"
             value={playoffs}
@@ -105,6 +114,11 @@ function SetupForm({ data }: { data: LeagueData }) {
             onChange={setPlayoffs}
             format={(v) => (v === 0 ? 'None' : `Top ${v}`)}
           />
+          <p className="text-sm text-ink-300">
+            {playoffs === 0
+              ? `${weeks} weeks total, no playoffs.`
+              : `${weeks} regular-season weeks + ${playoffRounds(playoffs)} playoff weeks = ${totalWeeks(weeks, playoffs)} weeks total.`}
+          </p>
         </Card>
 
         <Card className="space-y-4">

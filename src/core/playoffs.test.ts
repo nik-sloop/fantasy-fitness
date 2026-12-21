@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bracket, playoffRounds, scoreSeasonWeek, totalWeeks, weekLockTime } from './index';
+import { bracket, MIN_SEASON_WEEKS, playoffRounds, scoreSeasonWeek, totalWeeks, validateGoal, weekLockTime, weeklyTargets } from './index';
 
 const seeds = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'];
 const scores = (table: Record<number, Record<string, number>>) => (w: number, u: string) => table[w]?.[u];
@@ -79,5 +79,18 @@ describe('playoff weeks', () => {
     // Without totalWeeks the playoff logs are outside the season.
     expect(scoreSeasonWeek({ ...input, totalWeeks: undefined }, 8)[0].goals[0].pct).toBe(0);
     expect(weekLockTime('2027-01-04', 8, 'America/Los_Angeles').toISOString()).toBe('2027-03-08T20:00:00.000Z');
+  });
+});
+
+describe('short seasons', () => {
+  it('allows 4 regular weeks; with playoffs that is 6 weeks total', () => {
+    expect(MIN_SEASON_WEEKS).toBe(4);
+    expect(totalWeeks(4, 4)).toBe(6);
+    expect(totalWeeks(4, 6)).toBe(7);
+    expect(weeklyTargets({ templateId: 'run_distance', baseline: 8, target: 48, plan: 'steady' }, 4)).toEqual([12, 12, 12, 12]);
+  });
+  it('still caps weight loss at 1 lb/week over 4 weeks', () => {
+    expect(validateGoal({ templateId: 'lose_weight', baseline: 200, target: 196 }, 4).errors).toEqual([]);
+    expect(validateGoal({ templateId: 'lose_weight', baseline: 200, target: 195 }, 4).errors[0]).toMatch(/safe max/);
   });
 });
